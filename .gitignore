@@ -10,6 +10,8 @@ __pycache__/
 # LS Central keys
 ahliki_ims/ls_central_config.py
 
+# The SQLite database holds live business data and LS Central sync logs: never commit it
+db.sqlite3
 # SQLite write-ahead log (WAL mode)
 db.sqlite3-wal
 db.sqlite3-shm
