@@ -43,7 +43,7 @@
   <div class="card-header"><h2>Pallets on {{ shelf.code }} ({{ pallets|length }})</h2></div>
   <div class="card-body" style="font-size:13px">
     {% for p in pallets %}
-      <div><strong>{{ p.lot_number }}</strong> — {{ p.product.name }} ({{ p.quantity }})</div>
+      <div style="margin-bottom:6px"><strong>{{ p.lot_number }}</strong>{% include 'wms/_pallet_lines.html' %}</div>
     {% empty %}
       <span style="color:var(--gray-400)">Empty</span>
     {% endfor %}

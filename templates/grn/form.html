@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% block title %}Receive Stock — Ah Liki WMS{% endblock %}
+{% block title %}New GRN / Pallet — Ah Liki WMS{% endblock %}
 {% block topbar_title %}📥 Receive Stock{% endblock %}
 
 {% block extra_css %}
@@ -20,7 +20,7 @@
   border-color: var(--green-mid) !important;
   box-shadow: 0 0 0 3px rgba(45,92,66,0.1) !important;
 }
-.ts-dropdown { border: 1px solid var(--gray-200) !important; border-radius: 7px !important; font-size: 13px !important; font-family: inherit !important; box-shadow: 0 4px 16px rgba(0,0,0,0.1) !important; }
+.ts-dropdown { z-index: 1000 !important; background: #fff !important; border: 1px solid var(--gray-200) !important; border-radius: 7px !important; font-size: 13px !important; font-family: inherit !important; box-shadow: 0 4px 16px rgba(0,0,0,0.1) !important; }
 .ts-dropdown .option.active { background: var(--green-light) !important; color: var(--green-dark) !important; }
 .ts-dropdown .option:hover { background: var(--green-light) !important; }
 .ts-dropdown input { font-size: 13px !important; }
@@ -52,8 +52,8 @@
 {% block content %}
 <div class="page-header">
   <div>
-    <h1>New Goods Received Note</h1>
-    <p>Record stock arriving from the container</p>
+    <h1>New GRN / Pallet</h1>
+    <p>One GRN is one pallet. List everything on the pallet — mixed products are fine. The printed GRN is taped to the pallet as its label.</p>
   </div>
   <a href="{% url 'grn_list' %}" class="btn btn-secondary">← Back</a>
 </div>
@@ -85,7 +85,7 @@
 
   <div class="card" style="margin-bottom:16px">
     <div class="card-header">
-      <h2>Items Received</h2>
+      <h2>Products on this Pallet</h2>
       <span style="font-size:12px;color:var(--gray-500)">Type to search products for the selected supplier</span>
     </div>
     <div class="card-body">
@@ -93,6 +93,7 @@
         ⚠️ Select a <strong>Supplier</strong> above — the product list will filter automatically.
       </div>
       {{ formset.management_form }}
+      {% if formset.non_form_errors %}<div class="alert alert-danger">{{ formset.non_form_errors.0 }}</div>{% endif %}
       <div class="table-wrap">
         <table class="formset-table">
           <thead>
@@ -126,7 +127,7 @@
 
   <button type="submit"
     style="display:flex;align-items:center;justify-content:center;gap:8px;padding:15px 28px;font-size:16px;font-weight:700;border-radius:10px;border:none;background:var(--green-dark);color:#fff;cursor:pointer;min-height:52px">
-    ✅ Save GRN &amp; Update Stock
+    ✅ Save GRN &amp; Print Pallet Label
   </button>
 
 </form>
@@ -177,7 +178,9 @@ function initOrUpdateTomSelect(sel, products) {
     });
     tsInstances[id] = new TomSelect(sel, {
       maxOptions: null,
-      allowEmptyOption: true,
+      // Render the list on <body>: inside .table-wrap (overflow:auto) it gets clipped
+      // and the next row's input paints over it.
+      dropdownParent: 'body',
       placeholder: 'Type to search product…',
       searchField: ['text'],
     });

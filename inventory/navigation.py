@@ -66,7 +66,7 @@ SECTIONS = (
     NavSection('Receiving', (
         NavItem('Goods Received', 'grn_list', 'inbox', ('admin', 'warehouse', 'wms_operator'),
                 match=('grn_list', 'grn_detail')),
-        NavItem('New GRN', 'grn_add', 'plus', ('admin', 'warehouse', 'wms_operator')),
+        NavItem('New GRN / Pallet', 'grn_add', 'plus', ('admin', 'warehouse', 'wms_operator')),
     )),
     NavSection('Warehouse Operations', (
         NavItem('Containers', 'warehouse_container_list', 'container', WMS,

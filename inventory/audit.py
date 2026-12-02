@@ -20,7 +20,7 @@ MODEL_AREAS = {
     'StockMovement': 'warehouse', 'StockAlert': 'warehouse', 'DispatchComment': 'warehouse',
     'Container': 'warehouse', 'ContainerItem': 'warehouse', 'ContainerComment': 'warehouse',
     'ContainerType': 'warehouse', 'ShipmentTracking': 'warehouse',
-    'ShelfLocation': 'wms', 'Pallet': 'wms', 'PalletLocation': 'wms',
+    'ShelfLocation': 'wms', 'Pallet': 'wms', 'PalletItem': 'wms', 'PalletLocation': 'wms',
     'Yard': 'containers', 'ShippingLine': 'containers', 'CmsContainer': 'containers',
     'ContainerReturn': 'containers', 'ContainerTransfer': 'containers',
     'Sale': 'sales', 'SaleItem': 'sales', 'Quote': 'sales', 'QuoteItem': 'sales',

@@ -85,14 +85,12 @@
       {% if current_pallets %}
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Lot #</th><th>Product</th><th>Qty</th><th>Expiry</th><th></th></tr></thead>
+          <thead><tr><th>Lot #</th><th>Contents</th><th></th></tr></thead>
           <tbody>
           {% for p in current_pallets %}
           <tr>
             <td><strong>{{ p.lot_number }}</strong></td>
-            <td style="font-size:12px">{{ p.product.name }}</td>
-            <td>{{ p.quantity }} x {{ p.product.unit }}</td>
-            <td style="font-size:12px">{% if p.expiry_date %}{{ p.expiry_date|date:"d M Y" }}{% else %}—{% endif %}</td>
+            <td>{% include 'wms/_pallet_lines.html' with show_expiry=True %}</td>
             <td>
               <a href="{% url 'pallet_edit' p.lot_number %}"
                  style="display:inline-flex;align-items:center;gap:4px;padding:5px 10px;background:var(--green-light);color:var(--green-dark);border:1px solid var(--green-border);border-radius:6px;font-size:12px;font-weight:700;text-decoration:none">

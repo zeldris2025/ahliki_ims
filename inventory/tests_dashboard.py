@@ -7,7 +7,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from .models import (Category, Container, Invoice, Pallet, PalletLocation, Product, ShelfLocation,
+from .models import (Category, Container, Invoice, Pallet, PalletItem, PalletLocation, Product, ShelfLocation,
                      StockAlert, StockMovement, Supplier)
 
 
@@ -46,8 +46,9 @@ class DashboardFiguresTests(TestCase):
         Container.objects.create(container_number='MSKU1234567', status=Container.STATUS_AT_WHARF)
         Container.objects.create(container_number='MSKU7654321', status=Container.STATUS_CLOSED)
         shelf = ShelfLocation.objects.create(code='QQ1', letter='QQ', story=1)
-        on_shelf = Pallet.objects.create(lot_number='LOT-1', product=cls.healthy, quantity=10)
-        Pallet.objects.create(lot_number='LOT-2', product=cls.healthy, quantity=10)
+        on_shelf = Pallet.objects.create(lot_number='LOT-1')
+        PalletItem.objects.create(pallet=on_shelf, product=cls.healthy, quantity=10)
+        PalletItem.objects.create(pallet=Pallet.objects.create(lot_number='LOT-2'), product=cls.healthy, quantity=10)
         PalletLocation.objects.create(pallet=on_shelf, shelf=shelf)
         StockAlert.objects.create(product=cls.low, alert_type='low_stock', message='low')
 
@@ -133,8 +134,9 @@ class ListFilterTests(TestCase):
     def setUp(self):
         self.client.force_login(_user('admin'))
         p = Product.objects.create(sku='P', name='P', unit_price=1)
-        self.shelved = Pallet.objects.create(lot_number='S', product=p, quantity=1)
-        Pallet.objects.create(lot_number='U', product=p, quantity=1)
+        self.shelved = Pallet.objects.create(lot_number='S')
+        PalletItem.objects.create(pallet=self.shelved, product=p, quantity=1)
+        PalletItem.objects.create(pallet=Pallet.objects.create(lot_number='U'), product=p, quantity=1)
         PalletLocation.objects.create(pallet=self.shelved, shelf=ShelfLocation.objects.create(code='QQ2', letter='QQ', story=2))
         StockAlert.objects.create(product=p, alert_type='expiry', message='x')
         StockAlert.objects.create(product=p, alert_type='low_stock', message='y', is_resolved=True)

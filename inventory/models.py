@@ -389,12 +389,12 @@ class ShelfLocation(models.Model):
 
 
 class Pallet(models.Model):
+    """A physical pallet. Its contents are PalletItem lines, so one pallet can hold
+    several products (a mixed pallet). A pallet received through a GRN takes the GRN
+    number as its lot number: the printed GRN is taped to the pallet and doubles as its label."""
     lot_number = models.CharField(max_length=100, unique=True)
-    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='pallets')
-    grn_item = models.ForeignKey(GRNItem, on_delete=models.SET_NULL, null=True, blank=True, related_name='pallets')
-    container_item = models.ForeignKey('ContainerItem', on_delete=models.SET_NULL, null=True, blank=True, related_name='pallets')
-    quantity = models.PositiveIntegerField()
-    expiry_date = models.DateField(null=True, blank=True)
+    grn = models.ForeignKey(GoodsReceivedNote, on_delete=models.SET_NULL, null=True, blank=True,
+                            related_name='pallets')
     created_at = models.DateTimeField(auto_now_add=True)
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='pallets_created')
     notes = models.TextField(blank=True)
@@ -406,6 +406,52 @@ class Pallet(models.Model):
     def current_location(self):
         assignment = self.location_history.filter(is_current=True).first()
         return assignment.shelf if assignment else None
+
+    @property
+    def lines(self):
+        """The pallet's contents; uses prefetched items when present."""
+        return list(self.items.all())
+
+    @property
+    def contents_label(self):
+        """Short text for tight spaces: the product name, or 'Mixed · N products'."""
+        lines = self.lines
+        if not lines:
+            return '—'
+        if len(lines) == 1:
+            return lines[0].product.name
+        return f'Mixed · {len(lines)} products'
+
+    @property
+    def is_mixed(self):
+        return len({i.product_id for i in self.lines}) > 1
+
+    @property
+    def total_quantity(self):
+        return sum(i.quantity for i in self.lines)
+
+    @property
+    def earliest_expiry(self):
+        dates = [i.expiry_date for i in self.lines if i.expiry_date]
+        return min(dates) if dates else None
+
+
+class PalletItem(models.Model):
+    """One product line on a pallet."""
+    pallet = models.ForeignKey(Pallet, on_delete=models.CASCADE, related_name='items')
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='pallet_items')
+    quantity = models.PositiveIntegerField()
+    expiry_date = models.DateField(null=True, blank=True)
+    grn_item = models.ForeignKey(GRNItem, on_delete=models.SET_NULL, null=True, blank=True,
+                                 related_name='pallet_items')
+    container_item = models.ForeignKey('ContainerItem', on_delete=models.SET_NULL, null=True, blank=True,
+                                       related_name='pallet_items')
+
+    class Meta:
+        ordering = ['pk']
+
+    def __str__(self):
+        return f"{self.pallet.lot_number} — {self.product.name} x{self.quantity}"
 
 
 class PalletLocation(models.Model):
@@ -540,7 +586,7 @@ class Container(models.Model):
 
     @property
     def palletized_quantity(self):
-        return Pallet.objects.filter(container_item__container=self).aggregate(
+        return PalletItem.objects.filter(container_item__container=self).aggregate(
             t=models.Sum('quantity'))['t'] or 0
 
     @property
@@ -582,7 +628,7 @@ class ContainerItem(models.Model):
 
     @property
     def palletized_quantity(self):
-        return self.pallets.aggregate(t=models.Sum('quantity'))['t'] or 0
+        return self.pallet_items.aggregate(t=models.Sum('quantity'))['t'] or 0
 
     @property
     def remaining_quantity(self):

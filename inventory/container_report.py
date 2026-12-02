@@ -14,7 +14,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from .models import (CmsContainer, Container, ContainerComment, ContainerReturn, ContainerTransfer,
-                     Pallet, Yard)
+                     PalletItem, Yard)
 
 DUE_SOON_DAYS = 7
 MAX_ROWS = 40   # per table; the attached CSV has every container
@@ -44,7 +44,7 @@ def build_context():
     warehouse = list(Container.objects.exclude(status=Container.STATUS_CLOSED)
                      .select_related('supplier', 'container_type')
                      .annotate(qty=Sum('items__quantity')).order_by('arrival_date', 'container_number'))
-    palletized = dict(Pallet.objects.filter(container_item__container__in=[c.pk for c in warehouse])
+    palletized = dict(PalletItem.objects.filter(container_item__container__in=[c.pk for c in warehouse])
                       .values_list('container_item__container').annotate(t=Sum('quantity')))
     for c in warehouse:
         c.qty = c.qty or 0

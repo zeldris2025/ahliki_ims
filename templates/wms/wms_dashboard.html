@@ -57,7 +57,7 @@
   <a href="{% url 'grn_add' %}" class="wms-big-card wms-card-green">
     <span class="card-icon">📥</span>
     <span class="card-label">Receive</span>
-    <span class="card-sub">New GRN</span>
+    <span class="card-sub">New GRN / Pallet</span>
   </a>
   <a href="{% url 'pallet_list' %}" class="wms-big-card wms-card-blue">
     <span class="card-icon">📦</span>
@@ -109,7 +109,7 @@
       <span class="wms-recent-icon">📍</span>
       <div class="wms-recent-main">
         <strong>{{ loc.pallet.lot_number }}</strong>
-        <span class="wms-recent-meta">{{ loc.pallet.product.name|truncatechars:22 }} → <b>{{ loc.shelf.code }}</b> · {{ loc.assigned_at|date:"d M H:i" }}</span>
+        <span class="wms-recent-meta">{{ loc.pallet.contents_label|truncatechars:22 }} → <b>{{ loc.shelf.code }}</b> · {{ loc.assigned_at|date:"d M H:i" }}</span>
       </div>
     </div>
     {% empty %}

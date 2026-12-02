@@ -3,7 +3,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from .models import CmsContainer, Container, ContainerItem, Pallet, Product, ShippingLine, Yard
+from .models import CmsContainer, Container, ContainerItem, Pallet, PalletItem, Product, ShippingLine, Yard
 
 
 class ContainerCloseTests(TestCase):
@@ -21,8 +21,8 @@ class ContainerCloseTests(TestCase):
                                      opened_at=timezone.now(), cms_container=cms)
         item = ContainerItem.objects.create(container=c, product=self.rice, quantity=qty)
         if palletized:
-            Pallet.objects.create(lot_number=f'LOT-{number}', product=self.rice, container_item=item,
-                                  quantity=palletized)
+            PalletItem.objects.create(pallet=Pallet.objects.create(lot_number=f'LOT-{number}'),
+                                      product=self.rice, container_item=item, quantity=palletized)
         c.refresh_palletized_status()
         return c
 

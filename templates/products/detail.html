@@ -164,8 +164,8 @@
       {% for r in pallet_rows %}
       <tr>
         <td><span class="sku">{{ r.pallet.lot_number }}</span></td>
-        <td class="qty">{{ r.pallet.quantity|num }}</td>
-        <td class="time">{{ r.pallet.expiry_date|date:"j M Y"|default:"—" }}</td>
+        <td class="qty">{{ r.line.quantity|num }}</td>
+        <td class="time">{{ r.line.expiry_date|date:"j M Y"|default:"—" }}</td>
         <td>{% include 'products/_status.html' with s=r.status %}</td>
         <td>{% if r.shelf %}<span class="badge badge-blue">{{ r.shelf }}</span>{% else %}<span class="badge badge-amber">Not shelved</span>{% endif %}</td>
         <td class="time">{{ r.pallet.created_at|date:"j M Y" }}</td>

@@ -7,7 +7,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from .models import (Category, GoodsReceivedNote, GRNItem, Invoice, InvoiceItem, Pallet, Product,
+from .models import (Category, GoodsReceivedNote, GRNItem, Invoice, InvoiceItem, Pallet, PalletItem, Product,
                      StockAlert, StockMovement, Supplier)
 from .stock_intel import batch_status, stock_status
 
@@ -56,7 +56,7 @@ class CatalogueTests(TestCase):
                                          reference=inv.invoice_number)
         StockMovement.objects.create(product=cls.low, movement_type='adjustment', quantity=-1,
                                      reference='', notes='broken carton')
-        Pallet.objects.create(lot_number='LOT-AAA', product=cls.healthy, quantity=20)
+        PalletItem.objects.create(pallet=Pallet.objects.create(lot_number='LOT-AAA'), product=cls.healthy, quantity=20)
         cls.alert = StockAlert.objects.create(product=cls.out, alert_type='low_stock', message='out')
         cls.alert_low = StockAlert.objects.create(product=cls.low, alert_type='low_stock', message='low')
 

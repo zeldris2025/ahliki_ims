@@ -159,7 +159,7 @@
           </td>
           <td style="font-size:12px">
             {% for p in d.pallets %}
-              <a href="{% url 'pallet_label' p.pk %}">{{ p.lot_number }}</a> ({{ p.quantity }}){% if not forloop.last %}<br>{% endif %}
+              <a href="{% url 'pallet_label' p.pallet_id %}">{{ p.pallet.lot_number }}</a> ({{ p.quantity }}){% if not forloop.last %}<br>{% endif %}
             {% empty %}—{% endfor %}
           </td>
           <td>

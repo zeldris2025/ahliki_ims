@@ -15,7 +15,14 @@
   </div>
   <div style="display:flex;gap:8px">
     {% if grn.has_discrepancy %}<span class="badge badge-red" style="padding:8px 14px">⚠ Discrepancy</span>{% endif %}
-    <a href="{% url 'pallet_create' %}?grn={{ grn.pk }}" class="btn btn-primary">📦 Create Pallets</a>
+    {% for p in pallets %}
+    <a href="{% url 'pallet_label' p.pk %}" class="btn btn-primary">🖨 Print Pallet Label{% if pallets|length > 1 %} {{ p.lot_number }}{% endif %}</a>
+    {% empty %}
+    <form method="post" action="{% url 'pallet_create' %}" style="margin:0">
+      {% csrf_token %}<input type="hidden" name="grn" value="{{ grn.pk }}">
+      <button type="submit" class="btn btn-primary">📦 Make Pallet from this GRN</button>
+    </form>
+    {% endfor %}
     <a href="{% url 'grn_list' %}" class="btn btn-secondary">← Back</a>
   </div>
 </div>
@@ -32,6 +39,29 @@
   });
 </script>
 {% if grn.notes %}<div class="alert alert-info">{{ grn.notes }}</div>{% endif %}
+{% if pallets %}
+<div class="card" style="margin-bottom:16px">
+  <div class="card-header"><h2>Pallet{{ pallets|length|pluralize }}</h2></div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Lot</th><th>Contents</th><th>Shelf</th><th></th></tr></thead>
+      <tbody>
+      {% for p in pallets %}
+      <tr>
+        <td><strong>{{ p.lot_number }}</strong></td>
+        <td>{% include 'wms/_pallet_lines.html' with show_expiry=True %}</td>
+        <td>{% with loc=p.current_location %}{% if loc %}<span class="badge badge-blue">{{ loc.code }}</span>{% else %}<span class="badge badge-amber">Not shelved</span>{% endif %}{% endwith %}</td>
+        <td style="white-space:nowrap">
+          {% if not p.current_location %}<a href="{% url 'wms_checkin' %}?lot={{ p.lot_number }}" class="btn btn-sm btn-secondary">📍 Check-in</a>{% endif %}
+          <a href="{% url 'pallet_edit' p.lot_number %}" class="btn btn-sm btn-secondary">✏️ Edit</a>
+        </td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
 <div class="card">
   <div class="card-header"><h2>Items Received</h2></div>
   <div class="table-wrap">

@@ -3,7 +3,7 @@ from django import forms
 from .validators import (looks_like_container, normalise, validate_container_number,
                          validate_reference_number)
 from .models import (Product, Supplier, Category, GoodsReceivedNote, GRNItem, Sale, SaleItem,
-                     StockMovement, Pallet, ShelfLocation, Invoice, Container, ContainerItem,
+                     StockMovement, Pallet, PalletItem, ShelfLocation, Invoice, Container, ContainerItem,
                      ContainerComment, ContainerType, ShipmentTracking)
 
 
@@ -53,7 +53,9 @@ class GRNItemForm(forms.ModelForm):
 
 GRNItemFormSet = forms.inlineformset_factory(
     GoodsReceivedNote, GRNItem,
-    form=GRNItemForm, extra=3, can_delete=True
+    form=GRNItemForm, extra=3, can_delete=True,
+    # A GRN is a pallet: it must carry at least one product line.
+    min_num=1, validate_min=True,
 )
 
 
@@ -87,25 +89,6 @@ class StockAdjustForm(forms.ModelForm):
 
 
 # ── WMS Forms ─────────────────────────────────────────────────────────────────
-
-class PalletForm(forms.ModelForm):
-    class Meta:
-        model = Pallet
-        fields = ['product', 'quantity', 'expiry_date', 'grn_item', 'notes']
-        widgets = {
-            'expiry_date': forms.DateInput(attrs={'type': 'date'}),
-            'notes': forms.Textarea(attrs={'rows': 2}),
-        }
-
-    def __init__(self, *args, grn=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        if grn:
-            self.fields['grn_item'].queryset = GRNItem.objects.filter(grn=grn)
-            self.fields['grn_item'].required = False
-        else:
-            self.fields['grn_item'].queryset = GRNItem.objects.select_related('grn', 'product').order_by('-grn__received_at')
-            self.fields['grn_item'].required = False
-
 
 class CheckInForm(forms.Form):
     lot_number = forms.CharField(
@@ -173,11 +156,22 @@ class ShelfEditForm(forms.Form):
 class PalletEditForm(forms.ModelForm):
     class Meta:
         model = Pallet
-        fields = ['quantity', 'expiry_date', 'notes']
+        fields = ['notes']
         widgets = {
-            'expiry_date': forms.DateInput(attrs={'type': 'date'}),
             'notes': forms.Textarea(attrs={'rows': 2, 'placeholder': 'Optional remarks…'}),
         }
+
+
+class PalletItemEditForm(forms.ModelForm):
+    class Meta:
+        model = PalletItem
+        fields = ['quantity', 'expiry_date']
+        widgets = {'expiry_date': forms.DateInput(attrs={'type': 'date'})}
+
+
+PalletItemEditFormSet = forms.inlineformset_factory(
+    Pallet, PalletItem, form=PalletItemEditForm, extra=0, can_delete=False,
+)
 
 
 class InvoiceUploadForm(forms.ModelForm):

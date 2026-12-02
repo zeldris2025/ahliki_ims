@@ -38,13 +38,13 @@
     <p>All pallets — track locations and print labels</p>
   </div>
   <div style="display:flex;gap:8px;flex-wrap:wrap">
-    <a href="{% url 'pallet_create' %}" class="btn btn-primary">+ New Pallet</a>
+    <a href="{% url 'grn_add' %}" class="btn btn-primary">+ New GRN / Pallet</a>
     <a href="{% url 'shelf_list' %}" class="btn btn-secondary">🗄️ Shelves</a>
   </div>
 </div>
 
 <form method="get" style="margin-bottom:16px;display:flex;gap:8px">
-  <input name="q" value="{{ q }}" placeholder="Search lot number or product…"
+  <input name="q" value="{{ q }}" placeholder="Search lot / GRN number or product…"
     style="flex:1;padding:10px 12px;border:1px solid var(--gray-200);border-radius:7px;font-size:14px;font-family:inherit">
   <select name="location" aria-label="Shelf status" onchange="this.form.submit()"
     style="padding:10px 12px;border:1px solid var(--gray-200);border-radius:7px;font-size:14px;font-family:inherit;background:#fff">
@@ -62,21 +62,14 @@
     <table>
       <thead>
         <tr>
-          <th>Lot Number</th><th>Product</th><th>Qty</th><th>Expiry</th><th>Shelf</th><th>Received</th><th></th>
+          <th>Lot / GRN</th><th>Contents</th><th>Shelf</th><th>Received</th><th></th>
         </tr>
       </thead>
       <tbody>
       {% for row in pallet_data %}
       <tr>
         <td><strong>{{ row.pallet.lot_number }}</strong></td>
-        <td>{{ row.pallet.product.name }}</td>
-        <td>{{ row.pallet.quantity }} x {{ row.pallet.product.unit }}</td>
-        <td>
-          {% if row.pallet.expiry_date %}
-            {% if row.pallet.expiry_date < today %}<span class="badge badge-red">Expired {{ row.pallet.expiry_date|date:"d M Y" }}</span>
-            {% else %}{{ row.pallet.expiry_date|date:"d M Y" }}{% endif %}
-          {% else %}<span class="badge badge-gray">—</span>{% endif %}
-        </td>
+        <td>{% include 'wms/_pallet_lines.html' with p=row.pallet show_expiry=True %}</td>
         <td>
           {% if row.location %}<span class="badge badge-blue" style="font-size:14px;font-weight:700">{{ row.location.code }}</span>
           {% else %}<span class="badge badge-amber">⚠ Unassigned</span>{% endif %}
@@ -90,7 +83,7 @@
         </td>
       </tr>
       {% empty %}
-      <tr><td colspan="7" style="text-align:center;color:var(--gray-500);padding:28px">No pallets found.</td></tr>
+      <tr><td colspan="5" style="text-align:center;color:var(--gray-500);padding:28px">No pallets found.</td></tr>
       {% endfor %}
       </tbody>
     </table>
@@ -110,13 +103,7 @@
       {% endif %}
     </div>
     <div class="pallet-card-body">
-      <strong>{{ row.pallet.product.name }}</strong><br>
-      Qty: {{ row.pallet.quantity }} x {{ row.pallet.product.unit }}
-      {% if row.pallet.expiry_date %} &nbsp;·&nbsp;
-        {% if row.pallet.expiry_date < today %}
-          <span style="color:var(--red);font-weight:700">Expired {{ row.pallet.expiry_date|date:"d M Y" }}</span>
-        {% else %}Exp: {{ row.pallet.expiry_date|date:"d M Y" }}{% endif %}
-      {% endif %}
+      {% include 'wms/_pallet_lines.html' with p=row.pallet show_expiry=True %}
     </div>
     <div class="pallet-card-actions">
       <a href="{% url 'pallet_label' row.pallet.pk %}" class="act-label">🖨 Label</a>      <a href="{% url 'pallet_edit' row.pallet.lot_number %}" class="act-label">✏️ Edit</a>      <a href="{% url 'wms_checkin' %}?lot={{ row.pallet.lot_number }}" class="act-checkin">📍 Check-In</a>

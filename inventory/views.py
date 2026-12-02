@@ -16,12 +16,12 @@ from django.utils import timezone
 
 from .models import (Product, Category, Supplier, GoodsReceivedNote, GRNItem,
                      StockMovement, Sale, SaleItem, StockAlert, PurchaseOrder, UserProfile,
-                     Pallet, ShelfLocation, PalletLocation, DispatchComment,
+                     Pallet, PalletItem, ShelfLocation, PalletLocation, DispatchComment,
                      Container, ContainerItem, ContainerComment, ShipmentTracking,
                      CmsContainer, ShippingLine, Yard)
 from .forms import (ProductForm, SupplierForm, CategoryForm, GRNForm, GRNItemFormSet,
                     SaleForm, SaleItemFormSet, StockAdjustForm,
-                    PalletForm, CheckInForm, TransferForm, PalletEditForm,
+                    CheckInForm, TransferForm, PalletEditForm, PalletItemEditFormSet,
                     ContainerForm, ContainerItemFormSet, ContainerCommentForm,
                     ContainerPalletForm, ShipmentTrackingForm, ShelfAddForm, ShelfEditForm)
 from . import auto_refresh, cms_audit, stock_intel, terminal49
@@ -402,11 +402,13 @@ def product_detail(request, pk):
                                              invoice__dispatch_status='dispatched')
                   .select_related('invoice', 'invoice__dispatched_by').order_by('-invoice__dispatched_at')[:20])
 
-    pallets = list(Pallet.objects.filter(product=product).order_by('expiry_date', '-created_at')[:50])
-    shelves = dict(PalletLocation.objects.filter(pallet__in=pallets, is_current=True)
+    pallet_lines = list(PalletItem.objects.filter(product=product).select_related('pallet')
+                        .order_by('expiry_date', '-pallet__created_at')[:50])
+    shelves = dict(PalletLocation.objects.filter(pallet__in=[i.pallet_id for i in pallet_lines], is_current=True)
                    .values_list('pallet_id', 'shelf__code'))
-    pallet_rows = [{'pallet': p, 'shelf': shelves.get(p.pk), 'status': stock_intel.batch_status(p.expiry_date, today)}
-                   for p in pallets]
+    pallet_rows = [{'pallet': i.pallet, 'line': i, 'shelf': shelves.get(i.pallet_id),
+                    'status': stock_intel.batch_status(i.expiry_date, today)}
+                   for i in pallet_lines]
 
     params = request.GET.copy()
     params.pop('page', None)
@@ -426,7 +428,7 @@ def product_detail(request, pk):
         'type_choices': StockMovement.MOVEMENT_TYPES,
         'type_totals': [(k, label, type_totals.get(k, {'q': 0, 'n': 0})) for k, label in StockMovement.MOVEMENT_TYPES],
         'receipt_count': receipts.count(), 'batches': batches,
-        'dispatches': dispatches, 'pallet_rows': pallet_rows, 'pallet_count': Pallet.objects.filter(product=product).count(),
+        'dispatches': dispatches, 'pallet_rows': pallet_rows, 'pallet_count': Pallet.objects.filter(items__product=product).distinct().count(),
         'alerts': product.alerts.filter(is_resolved=False).order_by('-created_at'),
         'expiry_days': stock_intel.EXPIRY_DAYS,
         'chart_data': {'balance': {'type': 'line', 'labels': [d.strftime('%d %b') for d in days],
@@ -526,8 +528,10 @@ def grn_add(request):
                     performed_by=request.user,
                 )
                 check_and_create_alerts(item.product)
-        messages.success(request, f'GRN {grn.grn_number} saved. Stock updated.')
-        return redirect('grn_detail', pk=grn.pk)
+            pallet = _pallet_from_grn(grn, request.user)
+        messages.success(request, f'GRN {grn.grn_number} saved and stock updated. Print it, tape it to the '
+                                  f'pallet, then check the pallet in to a shelf.')
+        return redirect('pallet_label', pk=pallet.pk)
     return render(request, 'grn/form.html', {
         'form': form,
         'formset': formset,
@@ -543,7 +547,23 @@ def grn_add(request):
 @login_required
 def grn_detail(request, pk):
     grn = get_object_or_404(GoodsReceivedNote, pk=pk)
-    return render(request, 'grn/detail.html', {'grn': grn})
+    return render(request, 'grn/detail.html', {
+        'grn': grn,
+        'pallets': grn.pallets.prefetch_related('items__product'),
+        'today': timezone.localdate(),
+    })
+
+
+def _pallet_from_grn(grn, user):
+    """Build the pallet a GRN is taped to: one line per GRN item, lot number = GRN number."""
+    lot = grn.grn_number if not Pallet.objects.filter(lot_number=grn.grn_number).exists() else _gen_lot()
+    pallet = Pallet.objects.create(lot_number=lot, grn=grn, created_by=user)
+    PalletItem.objects.bulk_create([
+        PalletItem(pallet=pallet, product_id=i.product_id, quantity=i.quantity_received,
+                   expiry_date=i.expiry_date, grn_item=i)
+        for i in grn.items.all()
+    ])
+    return pallet
 
 
 # ── SALES / POS ───────────────────────────────────────────────────────────────
@@ -1495,6 +1515,10 @@ def warehouse_dispatch_detail(request, pk):
     })
 
 
+# Why a dispatcher sent a different quantity from what was ordered.
+DISPATCH_CHANGE_REASONS = {'short': 'Short', 'other': 'Other'}
+
+
 @login_required
 @role_required('admin', 'warehouse', 'wms_dispatcher')
 def warehouse_dispatch_submit(request, pk):
@@ -1553,13 +1577,13 @@ def warehouse_dispatch_submit(request, pk):
                     f"Dispatch quantity for {item.product.name} ({dqty}) exceeds available stock "
                     f"({stock_map[item.product_id]} {item.product.unit})."
                 )
+            elif dqty != item.quantity and request.POST.get(f'reason_{item.pk}') not in DISPATCH_CHANGE_REASONS:
+                errors.append(f"Select a reason (Short or Other) for the quantity change on {item.product.name}.")
 
     if errors:
         for err in errors:
             messages.error(request, err)
         return redirect('warehouse_dispatch_detail', pk=pk)
-
-    adjustment_reason = request.POST.get('adjustment_reason', '').strip()
 
     with transaction.atomic():
         adjustments = []
@@ -1570,7 +1594,8 @@ def warehouse_dispatch_submit(request, pk):
                 adjustments.append(
                     f"\u2022 {item.product.name}: ordered {original_qty} {item.product.unit}, "
                     f"dispatched {dqty} {item.product.unit} "
-                    f"(stock available: {stock_map[item.product_id]} {item.product.unit})"
+                    f"(stock available: {stock_map[item.product_id]} {item.product.unit}) "
+                    f"— Reason: {DISPATCH_CHANGE_REASONS[request.POST[f'reason_{item.pk}']]}"
                 )
                 item.quantity = dqty
                 item.save(update_fields=['quantity'])
@@ -1592,14 +1617,10 @@ def warehouse_dispatch_submit(request, pk):
         if adjustments:
             invoice.calculate_total()
 
-        # Auto-comment recording partial dispatch details
+        # Auto-comment recording partial dispatch details, with each line's reason
         if adjustments:
             auto_body = "\u26a0\ufe0f Partial dispatch \u2014 quantities adjusted:\n" + "\n".join(adjustments)
-            if adjustment_reason:
-                auto_body += f"\n\nReason: {adjustment_reason}"
             DispatchComment.objects.create(invoice=invoice, author=request.user, body=auto_body)
-        elif adjustment_reason:
-            DispatchComment.objects.create(invoice=invoice, author=request.user, body=adjustment_reason)
 
     messages.success(request, f'Invoice {invoice.invoice_number} dispatched successfully. Stock has been updated.')
     return redirect('warehouse_dispatch_detail', pk=pk)
@@ -1725,8 +1746,8 @@ def wms_dashboard(request):
     unassigned_count = Pallet.objects.exclude(pk__in=assigned_ids).count()
     recent_grns = GoodsReceivedNote.objects.select_related('supplier').order_by('-received_at')[:4]
     recent_checkins = PalletLocation.objects.filter(is_current=True).select_related(
-        'pallet__product', 'shelf', 'assigned_by'
-    ).order_by('-assigned_at')[:4]
+        'pallet', 'shelf', 'assigned_by'
+    ).prefetch_related('pallet__items__product').order_by('-assigned_at')[:4]
     return render(request, 'wms/wms_dashboard.html', {
         'total_pallets': total_pallets,
         'unassigned_count': unassigned_count,
@@ -1745,7 +1766,8 @@ def wms_dashboard(request):
 def pallet_list(request):
     q = request.GET.get('q', '').strip()
     location = request.GET.get('location', '')
-    pallets = Pallet.objects.select_related('product', 'created_by').order_by('-created_at')
+    pallets = (Pallet.objects.select_related('grn', 'created_by').prefetch_related('items__product')
+               .order_by('-created_at'))
     shelved = PalletLocation.objects.filter(is_current=True).values('pallet')
     if location == 'unshelved':
         pallets = pallets.exclude(pk__in=shelved)
@@ -1756,9 +1778,10 @@ def pallet_list(request):
     if q:
         pallets = pallets.filter(
             Q(lot_number__icontains=q) |
-            Q(product__name__icontains=q) |
-            Q(product__sku__icontains=q)
-        )
+            Q(grn__grn_number__icontains=q) |
+            Q(items__product__name__icontains=q) |
+            Q(items__product__sku__icontains=q)
+        ).distinct()
     # annotate current location
     pallet_data = []
     for p in pallets:
@@ -1770,23 +1793,25 @@ def pallet_list(request):
 @login_required
 @role_required('admin', 'manager', 'warehouse', 'wms_operator')
 def pallet_create(request):
-    grn_pk = request.GET.get('grn')
-    grn = get_object_or_404(GoodsReceivedNote, pk=grn_pk) if grn_pk else None
-    form = PalletForm(request.POST or None, grn=grn)
-    if form.is_valid():
-        pallet = form.save(commit=False)
-        pallet.lot_number = _gen_lot()
-        pallet.created_by = request.user
-        pallet.save()
-        messages.success(request, f'Pallet {pallet.lot_number} created. Print label and check it in to a shelf.')
+    """A pallet is created by receiving its GRN. POST with a GRN builds the pallet for an
+    older GRN that never got one."""
+    if request.method == 'POST' and request.POST.get('grn'):
+        grn = get_object_or_404(GoodsReceivedNote, pk=request.POST['grn'])
+        if grn.pallets.exists():
+            messages.info(request, f'GRN {grn.grn_number} already has a pallet.')
+            return redirect('grn_detail', pk=grn.pk)
+        with transaction.atomic():
+            pallet = _pallet_from_grn(grn, request.user)
+        messages.success(request, f'Pallet {pallet.lot_number} created from GRN {grn.grn_number}.')
         return redirect('pallet_label', pk=pallet.pk)
-    return render(request, 'wms/pallet_create.html', {'form': form, 'grn': grn})
+    return redirect('grn_add')
 
 
 @login_required
 @role_required('admin', 'manager', 'warehouse', 'wms_operator')
 def pallet_label(request, pk):
-    pallet = get_object_or_404(Pallet, pk=pk)
+    pallet = get_object_or_404(Pallet.objects.select_related('grn__supplier', 'grn__received_by')
+                               .prefetch_related('items__product'), pk=pk)
     return render(request, 'wms/pallet_label.html', {'pallet': pallet})
 
 
@@ -1795,11 +1820,15 @@ def pallet_label(request, pk):
 def pallet_edit(request, lot_number):
     pallet = get_object_or_404(Pallet, lot_number=lot_number)
     form = PalletEditForm(request.POST or None, instance=pallet)
-    if form.is_valid():
-        form.save()
+    formset = PalletItemEditFormSet(request.POST or None, instance=pallet,
+                                    queryset=pallet.items.select_related('product'))
+    if form.is_valid() and formset.is_valid():
+        with transaction.atomic():
+            form.save()
+            formset.save()
         messages.success(request, f'Pallet {pallet.lot_number} updated.')
         return redirect('pallet_label', pk=pallet.pk)
-    return render(request, 'wms/pallet_edit.html', {'pallet': pallet, 'form': form})
+    return render(request, 'wms/pallet_edit.html', {'pallet': pallet, 'form': form, 'formset': formset})
 
 
 # ── WMS: SHELVES ──────────────────────────────────────────────────────────────
@@ -1813,7 +1842,7 @@ def shelf_list(request):
         pallets = list(Pallet.objects.filter(
             location_history__shelf=shelf,
             location_history__is_current=True,
-        ).select_related('product'))
+        ).prefetch_related('items__product'))
         shelf_data.append({'shelf': shelf, 'pallets': pallets, 'count': len(pallets)})
 
     # Group by letter for the template
@@ -1881,7 +1910,7 @@ def shelf_edit(request, shelf_code):
     return render(request, 'wms/shelf_edit.html', {
         'shelf': shelf, 'form': form, 'used': used,
         'pallets': Pallet.objects.filter(location_history__shelf=shelf, location_history__is_current=True)
-                                 .select_related('product'),
+                                 .prefetch_related('items__product'),
     })
 
 
@@ -1938,7 +1967,7 @@ def wms_checkin(request, shelf_code=None):
         current_pallets = Pallet.objects.filter(
             location_history__shelf=shelf,
             location_history__is_current=True,
-        ).select_related('product')
+        ).prefetch_related('items__product')
 
     return render(request, 'wms/checkin.html', {
         'form': form,
@@ -1980,7 +2009,7 @@ def wms_transfer(request):
     elif request.method == 'GET' and request.GET.get('lot'):
         lot = request.GET.get('lot', '').strip()
         try:
-            pallet = Pallet.objects.get(lot_number=lot)
+            pallet = Pallet.objects.prefetch_related('items__product').get(lot_number=lot)
         except Pallet.DoesNotExist:
             pallet = None
 
@@ -2001,20 +2030,20 @@ def picking_ticket(request, invoice_pk):
         shelf_locations = (
             ShelfLocation.objects
             .filter(
-                pallet_assignments__pallet__product=item.product,
+                pallet_assignments__pallet__items__product=item.product,
                 pallet_assignments__is_current=True,
             )
             .distinct()
             .order_by('letter', 'story')
         )
-        # Pallets on shelf for this product, sorted FEFO: dated pallets first (asc), undated last
+        # Pallet lines on shelf for this product, sorted FEFO: dated first (asc), undated last
         pallets_on_shelf = (
-            Pallet.objects
+            PalletItem.objects
             .filter(
                 product=item.product,
-                location_history__is_current=True,
+                pallet__location_history__is_current=True,
             )
-            .prefetch_related('location_history__shelf')
+            .select_related('pallet')
             .distinct()
         )
         pallets_sorted = sorted(
@@ -2070,28 +2099,31 @@ def manager_dashboard(request):
     low_stock = products.filter(stock__lte=F('reorder_level'))
     out_of_stock = products.filter(stock__lte=0)
 
-    expiring_pallets = Pallet.objects.filter(
+    # Expiry is per product line: a mixed pallet can hold lines with different dates.
+    expiring_pallets = PalletItem.objects.filter(
         expiry_date__lte=soon,
         expiry_date__gte=today,
-    ).select_related('product').order_by('expiry_date')
+    ).select_related('product', 'pallet').order_by('expiry_date')
 
-    expired_pallets = Pallet.objects.filter(
+    expired_pallets = PalletItem.objects.filter(
         expiry_date__lt=today,
-    ).select_related('product').count()
+    ).count()
 
     open_alerts = StockAlert.objects.filter(is_resolved=False).select_related('product').order_by('-created_at')[:20]
 
     recent_checkins = PalletLocation.objects.select_related(
-        'pallet__product', 'shelf', 'assigned_by'
-    ).order_by('-assigned_at')[:10]
+        'pallet', 'shelf', 'assigned_by'
+    ).prefetch_related('pallet__items__product').order_by('-assigned_at')[:10]
 
     recent_dispatches = visible_invoices(request.user).filter(dispatch_status='dispatched').order_by('-dispatched_at')[:8]
 
     # All pallets with locations for the full stock view
-    all_pallets = Pallet.objects.select_related('product', 'created_by').order_by('product__name', '-created_at')
+    all_lines = (PalletItem.objects.select_related('product', 'pallet')
+                 .order_by('product__name', '-pallet__created_at'))
     shelf_by_pallet = {loc.pallet_id: loc.shelf for loc in
                        PalletLocation.objects.filter(is_current=True).select_related('shelf')}
-    pallet_stock = [{'pallet': p, 'location': shelf_by_pallet.get(p.pk)} for p in all_pallets]
+    pallet_stock = [{'pallet': i.pallet, 'line': i, 'location': shelf_by_pallet.get(i.pallet_id)}
+                    for i in all_lines]
 
     context = {
         'total_pallets': total_pallets,
@@ -2122,13 +2154,13 @@ def manager_dashboard(request):
 @login_required
 def api_pallet_lookup(request, lot_number):
     try:
-        pallet = Pallet.objects.select_related('product').get(lot_number=lot_number)
+        pallet = Pallet.objects.select_related('grn').prefetch_related('items__product').get(lot_number=lot_number)
         location = pallet.current_location
         return JsonResponse({
             'lot_number': pallet.lot_number,
-            'product': pallet.product.name,
-            'quantity': pallet.quantity,
-            'expiry_date': str(pallet.expiry_date) if pallet.expiry_date else None,
+            'grn_number': pallet.grn.grn_number if pallet.grn else None,
+            'items': [{'product': i.product.name, 'quantity': i.quantity,
+                       'expiry_date': str(i.expiry_date) if i.expiry_date else None} for i in pallet.lines],
             'current_shelf': location.code if location else None,
         })
     except Pallet.DoesNotExist:
@@ -2456,12 +2488,12 @@ def container_detail(request, pk):
     perms = _container_permissions(request.user, container)
 
     item_data = []
-    for item in container.items.select_related('product').prefetch_related('pallets'):
+    for item in container.items.select_related('product').prefetch_related('pallet_items'):
         item_data.append({
             'item': item,
             'palletized': item.palletized_quantity,
             'remaining': item.remaining_quantity,
-            'pallets': item.pallets.select_related('product').all(),
+            'pallets': item.pallet_items.select_related('pallet').all(),
         })
 
     return render(request, 'containers/detail.html', {
@@ -2481,7 +2513,7 @@ def _with_units_left(containers):
     return containers.annotate(
         units_total=Coalesce(total(ContainerItem.objects.filter(container=OuterRef('pk'))), 0),
         units_palletized=Coalesce(Subquery(
-            Pallet.objects.filter(container_item__container=OuterRef('pk')).values('container_item__container')
+            PalletItem.objects.filter(container_item__container=OuterRef('pk')).values('container_item__container')
             .annotate(t=Sum('quantity')).values('t')[:1]), 0),
     ).annotate(units_left=Greatest(F('units_total') - F('units_palletized'), 0))
 
@@ -2624,13 +2656,17 @@ def container_palletize(request, pk, item_pk):
         with transaction.atomic():
             pallet = Pallet.objects.create(
                 lot_number=_gen_lot(),
+                grn=container.grn,
+                created_by=request.user,
+                notes=form.cleaned_data.get('notes', ''),
+            )
+            PalletItem.objects.create(
+                pallet=pallet,
                 product=item.product,
                 grn_item=item.grn_item,
                 container_item=item,
                 quantity=form.cleaned_data['quantity'],
                 expiry_date=form.cleaned_data.get('expiry_date') or item.expiry_date,
-                created_by=request.user,
-                notes=form.cleaned_data.get('notes', ''),
             )
             container.refresh_palletized_status()
         messages.success(

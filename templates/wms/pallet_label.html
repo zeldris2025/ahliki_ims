@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Pallet Label — {{ pallet.lot_number }}</title>
+<title>{% if pallet.grn %}GRN {{ pallet.grn.grn_number }}{% else %}Pallet {{ pallet.lot_number }}{% endif %} — Label</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -69,6 +69,14 @@
     color: #555;
   }
 
+  .label-title { font-size: 11px; font-weight: 800; letter-spacing: 2px; color: #555; }
+  .label-grn { font-size: 20px; font-weight: 900; letter-spacing: .5px; }
+  .label-items { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .label-items th { text-align: left; border-bottom: 1.5px solid #000; padding: 3px 2px; font-size: 11px; }
+  .label-items td { border-bottom: 1px solid #ddd; padding: 3px 2px; vertical-align: top; }
+  .label-items .n { text-align: right; white-space: nowrap; }
+  .label-notes { width: 100%; font-size: 11px; color: #333; }
+
   /* Print */
   @media print {
     body { background: #fff; padding: 0; }
@@ -80,42 +88,51 @@
 <body>
 
 <div class="screen-actions">
-  <button onclick="window.print()" class="btn-print">🖨 Print Label</button>
+  <button onclick="window.print()" class="btn-print">🖨 Print GRN Label</button>
   <a href="{% url 'pallet_list' %}" class="btn-back">← Back to Pallets</a>
   <a href="{% url 'wms_checkin' %}?lot={{ pallet.lot_number }}" style="padding:9px 18px;border-radius:7px;font-size:13px;font-weight:600;background:#2563eb;color:#fff;text-decoration:none">📍 Check-In to Shelf</a>
 </div>
 
 <div class="label" id="label">
 
+  {% if pallet.grn %}
+  <div class="label-title">GOODS RECEIVED NOTE</div>
+  <div class="label-grn">{{ pallet.grn.grn_number }}</div>
+  {% else %}
+  <div class="label-title">PALLET</div>
+  {% endif %}
+
   <div class="label-qr">
     <div id="qr"></div>
   </div>
 
-  <div class="label-product">{{ pallet.product.name }}</div>
-
   <div class="label-fields">
-    <div class="label-field">
-      <span class="lf-key">Supplier:</span>
-      <span>{% if pallet.product.supplier %}{{ pallet.product.supplier.name }}{% else %}—{% endif %}</span>
-    </div>
-    <div class="label-field">
-      <span class="lf-key">Lot:</span>
-      <span>{{ pallet.lot_number }}</span>
-    </div>
-    <div class="label-field">
-      <span class="lf-key">Quantity:</span>
-      <span>{{ pallet.quantity }} x {{ pallet.product.unit }}</span>
-    </div>
-    <div class="label-field">
-      <span class="lf-key">Expiry:</span>
-      <span>{% if pallet.expiry_date %}{{ pallet.expiry_date|date:"d M Y" }}{% else %}—{% endif %}</span>
-    </div>
+    {% if pallet.lot_number != pallet.grn.grn_number %}
+    <div class="label-field"><span class="lf-key">Lot:</span><span>{{ pallet.lot_number }}</span></div>
+    {% endif %}
+    {% if pallet.grn %}
+    <div class="label-field"><span class="lf-key">Supplier:</span><span>{{ pallet.grn.supplier.name }}</span></div>
+    <div class="label-field"><span class="lf-key">Received:</span><span>{{ pallet.grn.received_at|date:"d M Y H:i" }}</span></div>
+    {% endif %}
   </div>
 
-  <div class="label-spacer"></div>
+  <table class="label-items">
+    <thead><tr><th>Product</th><th class="n">Qty</th><th>Expiry</th></tr></thead>
+    <tbody>
+    {% for line in pallet.lines %}
+    <tr>
+      <td>{{ line.product.name }}</td>
+      <td class="n">{{ line.quantity }} {{ line.product.unit }}</td>
+      <td>{{ line.expiry_date|date:"d M Y"|default:"—" }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  {% if pallet.grn.notes %}<div class="label-notes">{{ pallet.grn.notes }}</div>{% endif %}
 
   <div class="label-footer">
-    Date Created: {{ pallet.created_at|date:"d M Y H:i" }}
+    {% if pallet.is_mixed %}Mixed pallet · {{ pallet.lines|length }} products · {% endif %}Created {{ pallet.created_at|date:"d M Y H:i" }}
   </div>
 </div>
 

@@ -13,7 +13,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from .models import (SITES, Category, Container, ContainerItem, GoodsReceivedNote, GRNItem, Pallet,
-                     PalletLocation, Product, PurchaseOrder, ShelfLocation, StockAlert, StockMovement)
+                     PalletItem, PalletLocation, Product, PurchaseOrder, ShelfLocation, StockAlert, StockMovement)
 from .navigation import effective_role, view_roles
 from .site_access import sees_all_sites, user_sites, visible_invoices
 
@@ -221,7 +221,7 @@ def build(request):
         statuses = [(key, label, status_counts.get(key, 0)) for key, label in Container.STATUS_CHOICES]
         opened = ContainerItem.objects.filter(container__status=Container.STATUS_OPENED)
         manifest = opened.aggregate(t=Sum('quantity'))['t'] or 0
-        palletized = (Pallet.objects.filter(container_item__container__status=Container.STATUS_OPENED)
+        palletized = (PalletItem.objects.filter(container_item__container__status=Container.STATUS_OPENED)
                       .aggregate(t=Sum('quantity'))['t'] or 0)
         current = PalletLocation.objects.filter(is_current=True)
         pallets = Pallet.objects.count()

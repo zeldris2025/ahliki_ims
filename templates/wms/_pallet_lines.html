@@ -1,0 +1,11 @@
+{# The contents of pallet `p`, one product line per row. Optional: show_expiry. #}
+{% for line in p.lines %}
+<div class="pallet-line" style="font-size:12px;line-height:1.5">
+  <strong>{{ line.product.name }}</strong> — {{ line.quantity }} x {{ line.product.unit }}
+  {% if show_expiry and line.expiry_date %}
+    · {% if today and line.expiry_date < today %}<span style="color:var(--red);font-weight:700">Expired {{ line.expiry_date|date:"d M Y" }}</span>{% else %}Exp {{ line.expiry_date|date:"d M Y" }}{% endif %}
+  {% endif %}
+</div>
+{% empty %}
+<span style="color:var(--gray-500);font-size:12px">Empty pallet</span>
+{% endfor %}

@@ -363,6 +363,28 @@ class ViewTests(TestCase):
         invoice.refresh_from_db()
         self.assertEqual(invoice.dispatch_status, 'pending')
 
+    @override_settings(DISPATCH_ALLOW_NO_STOCK=True)
+    def test_changed_quantity_needs_short_or_other_reason(self):
+        self.login('wms_dispatcher')
+        invoice = self._invoice_with_unstocked_item()
+        item = invoice.items.get()
+        page = self.client.get(reverse('warehouse_dispatch_detail', args=[invoice.pk]))
+        self.assertContains(page, f'name="reason_{item.pk}"')
+        self.assertContains(page, '<option value="short">Short</option>', html=True)
+        self.assertContains(page, '<option value="other">Other</option>', html=True)
+
+        url = reverse('warehouse_dispatch_submit', args=[invoice.pk])
+        data = {'truck_plate': 'S1234', 'checked_items': [item.pk], f'dispatch_qty_{item.pk}': 2}
+        for reason in ('', 'nonsense'):
+            self.client.post(url, {**data, f'reason_{item.pk}': reason})
+            invoice.refresh_from_db()
+            self.assertEqual(invoice.dispatch_status, 'pending', reason)
+
+        self.client.post(url, {**data, f'reason_{item.pk}': 'short'})
+        invoice.refresh_from_db()
+        self.assertEqual(invoice.dispatch_status, 'dispatched')
+        self.assertIn('Reason: Short', invoice.comments.get().body)
+
     def test_long_invoice_is_a_closed_dropdown_above_the_full_checklist(self):
         self.login('wms_dispatcher')
         lines = []

@@ -28,12 +28,12 @@
 <div class="card" style="margin-bottom:16px;border-left:4px solid var(--green-mid)">
   <div class="card-body" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;padding:14px 18px">
     <div>
-      <div style="font-size:11px;font-weight:700;color:var(--gray-500); margin-bottom:3px">Product</div>
-      <div style="font-size:14px;font-weight:600">{{ pallet.product.name }}</div>
+      <div style="font-size:11px;font-weight:700;color:var(--gray-500); margin-bottom:3px">GRN</div>
+      <div style="font-size:14px;font-weight:600">{% if pallet.grn %}<a href="{% url 'grn_detail' pallet.grn.pk %}">{{ pallet.grn.grn_number }}</a>{% else %}—{% endif %}</div>
     </div>
     <div>
       <div style="font-size:11px;font-weight:700;color:var(--gray-500); margin-bottom:3px">Supplier</div>
-      <div style="font-size:14px">{% if pallet.product.supplier %}{{ pallet.product.supplier.name }}{% else %}—{% endif %}</div>
+      <div style="font-size:14px">{% if pallet.grn %}{{ pallet.grn.supplier.name }}{% else %}—{% endif %}</div>
     </div>
     <div>
       <div style="font-size:11px;font-weight:700;color:var(--gray-500); margin-bottom:3px">Current Shelf</div>
@@ -57,6 +57,22 @@
   <div class="card-body">
     <form method="post" class="edit-form">
       {% csrf_token %}
+      {{ formset.management_form }}
+      {% if formset.non_form_errors %}<div class="alert alert-danger">{{ formset.non_form_errors.0 }}</div>{% endif %}
+      <div class="table-wrap" style="margin-bottom:16px">
+        <table>
+          <thead><tr><th>Product</th><th>Quantity</th><th>Expiry</th></tr></thead>
+          <tbody>
+          {% for f in formset %}
+          <tr>
+            <td>{{ f.id }}<strong>{{ f.instance.product.name }}</strong><br><span style="font-size:12px;color:var(--gray-500)">{{ f.instance.product.unit }}</span></td>
+            <td>{{ f.quantity }}{% if f.quantity.errors %}<br><span style="color:var(--red);font-size:12px">{{ f.quantity.errors.0 }}</span>{% endif %}</td>
+            <td>{{ f.expiry_date }}{% if f.expiry_date.errors %}<br><span style="color:var(--red);font-size:12px">{{ f.expiry_date.errors.0 }}</span>{% endif %}</td>
+          </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
       <div class="form-grid">
         {% for field in form %}
         <div class="form-group {% if field.name == 'notes' %}full-width{% endif %}" style="{% if field.name == 'notes' %}grid-column:1/-1{% endif %}">
@@ -65,9 +81,6 @@
           </label>
           {{ field }}
           {% if field.errors %}<span style="color:var(--red);font-size:12px">{{ field.errors.0 }}</span>{% endif %}
-          {% if field.name == 'quantity' %}
-          <span style="font-size:12px;color:var(--gray-500)">Current: {{ pallet.quantity }} x {{ pallet.product.unit }}</span>
-          {% endif %}
         </div>
         {% endfor %}
       </div>

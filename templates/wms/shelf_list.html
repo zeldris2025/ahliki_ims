@@ -78,8 +78,8 @@
       <ul style="list-style:none;font-size:12px;color:var(--gray-700);margin-bottom:6px">
         {% for p in row.pallets %}
         <li style="padding:2px 0;border-bottom:1px solid var(--gray-100)">
-          <strong>{{ p.lot_number }}</strong> — {{ p.product.name }} ({{ p.quantity }} x {{ p.product.unit }})
-          {% if p.expiry_date %}<br><span style="color:var(--gray-500)">Exp: {{ p.expiry_date|date:"d M Y" }}</span>{% endif %}
+          <strong>{{ p.lot_number }}</strong>
+          {% include 'wms/_pallet_lines.html' with show_expiry=True %}
         </li>
         {% endfor %}
       </ul>

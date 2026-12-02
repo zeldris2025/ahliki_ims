@@ -75,9 +75,7 @@
       </div>
       <div class="card-body" style="padding:14px">
         <table style="width:100%">
-          <tr><td style="font-weight:600;padding:5px 0;width:40%;color:var(--gray-500);font-size:12px">Product</td><td style="font-size:14px;font-weight:600">{{ pallet.product.name }}</td></tr>
-          <tr><td style="font-weight:600;padding:5px 0;color:var(--gray-500);font-size:12px">Quantity</td><td>{{ pallet.quantity }} x {{ pallet.product.unit }}</td></tr>
-          <tr><td style="font-weight:600;padding:5px 0;color:var(--gray-500);font-size:12px">Expiry</td><td>{% if pallet.expiry_date %}{{ pallet.expiry_date|date:"d M Y" }}{% else %}—{% endif %}</td></tr>
+          <tr><td style="font-weight:600;padding:5px 0;width:40%;color:var(--gray-500);font-size:12px;vertical-align:top">Contents</td><td>{% include 'wms/_pallet_lines.html' with p=pallet show_expiry=True %}</td></tr>
           <tr>
             <td style="font-weight:600;padding:5px 0;color:var(--gray-500);font-size:12px">Current Shelf</td>
             <td>
