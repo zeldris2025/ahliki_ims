@@ -30,14 +30,17 @@
   var SPECS = JSON.parse(dataEl.textContent);
 
   /* Validated categorical order; brand blue when there is a single series. */
-  var S = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100'];
-  var BRAND = '#2457A7', INK = '#172B4D', MUTED = '#64748B', GRID = '#EDF0F5';
+  /* Colours come from the --chart-* tokens in main.css, so the charts follow the theme. */
+  var css = getComputedStyle(document.documentElement);
+  function tok(name, fallback) { return css.getPropertyValue(name).trim() || fallback; }
+  var S = [tok('--chart-1', '#1f6fa8'), tok('--chart-2', '#e0773f'), tok('--chart-3', '#2b9a8c'), tok('--chart-4', '#d9a21b')];
+  var BRAND = tok('--chart-brand', '#1f6fa8'), INK = tok('--chart-ink', '#1a2c40'), MUTED = tok('--chart-muted', '#5d6b7c'), GRID = tok('--chart-grid', '#e6ebef');
   var nf = new Intl.NumberFormat('en-NZ', { maximumFractionDigits: 0 });
   var compact = new Intl.NumberFormat('en-NZ', { notation: 'compact', maximumFractionDigits: 1 });
   var charts = [];
 
   function tooltip() {
-    return { backgroundColor: '#14243A', titleColor: '#fff', bodyColor: '#E3E8EF', padding: 10, cornerRadius: 8,
+    return { backgroundColor: tok('--chart-tip', '#1a2c40'), titleColor: tok('--chart-tip-ink', '#fdfcf6'), bodyColor: tok('--chart-tip-body', '#dbe6ee'), padding: 10, cornerRadius: 12,
              boxPadding: 4, usePointStyle: true,
              callbacks: { label: function (c) { return ' ' + c.dataset.label + ': ' + nf.format(c.parsed[c.chart.options.indexAxis === 'y' ? 'x' : 'y']); } } };
   }
@@ -52,7 +55,7 @@
                  borderWidth: 2, tension: 0.25, pointRadius: 0, pointHoverRadius: 4, pointHitRadius: 10 };
       }
       return { label: d.label, data: d.data, backgroundColor: color, borderRadius: 4,
-               borderSkipped: horizontal ? 'left' : 'bottom', borderColor: '#fff',
+               borderSkipped: horizontal ? 'left' : 'bottom', borderColor: tok('--water-light', '#fdfcf6'),
                borderWidth: spec.stacked ? { top: 2 } : 0,
                maxBarThickness: horizontal ? 22 : 34, categoryPercentage: 0.8, barPercentage: 0.9 };
     });
@@ -62,7 +65,7 @@
     }
     var valueAxis = { beginAtZero: true, stacked: !!spec.stacked, grid: { color: GRID, drawTicks: false }, border: { display: false },
                       ticks: { color: MUTED, padding: 6, precision: 0, callback: function (v) { return compact.format(v); } } };
-    var catAxis = { stacked: !!spec.stacked, grid: { display: false }, border: { color: '#CDD5E0' },
+    var catAxis = { stacked: !!spec.stacked, grid: { display: false }, border: { color: tok('--chart-axis', '#c9d2da') },
                     ticks: { color: horizontal ? INK : MUTED, maxRotation: 0, autoSkipPadding: 14 } };
     return {
       type: spec.type === 'line' ? 'line' : 'bar',
@@ -83,7 +86,7 @@
   }
 
   function draw() {
-    Chart.defaults.font.family = "Inter, -apple-system, 'Segoe UI', sans-serif";
+    Chart.defaults.font.family = "'Funnel Sans', ui-sans-serif, system-ui, 'Segoe UI', sans-serif";
     Chart.defaults.font.size = 12;
     Chart.defaults.color = MUTED;
     document.querySelectorAll('canvas[data-chart]').forEach(function (el) {

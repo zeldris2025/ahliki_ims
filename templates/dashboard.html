@@ -10,7 +10,7 @@
 <div class="dash-head">
   <div>
     <h1>Talofa, {{ request.user.first_name|default:request.user.username }}</h1>
-    <p>{{ today|date:"l j F Y" }} · Samoa time · {{ f.first|date:"j M" }} – {{ f.last|date:"j M Y" }}{% if f.category %} · {{ f.category.name }}{% endif %}{% if f.site %} · {{ f.site }}{% endif %}</p>
+    <p class="dash-meta"><span>{{ today|date:"l j F Y" }}, Samoa time</span><span>Showing {{ f.first|date:"j M" }} to {{ f.last|date:"j M Y" }}</span>{% if f.category %}<span>{{ f.category.name }}</span>{% endif %}{% if f.site %}<span>{{ f.site }}</span>{% endif %}</p>
   </div>
   <form method="get" class="dash-filters" id="dashFilters" data-no-guard>
     <div class="seg" role="radiogroup" aria-label="Date range">

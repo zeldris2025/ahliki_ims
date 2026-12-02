@@ -4,228 +4,133 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f4f3ee">
+<meta name="description" content="Sign in to the Ah Liki information management system.">
 <title>Sign in — Ah Liki IMS</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="preload" href="{% static 'vendor/funnel/funnel-sans-latin.woff2' %}" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{% static 'vendor/funnel/funnel-display-latin.woff2' %}" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{% static 'css/main.css' %}">
+<link rel="icon" type="image/png" href="{% static 'image/ahliki_logo_128.png' %}">
 <style>
-  :root {
-    --green-950: #0f241a;
-    --green-dark: #1a3a2a;
-    --green-mid: #2d5c42;
-    --green-accent: #3f8a5f;
-    --green-light: #e8f2ec;
-    --red: #dc2626;
-    --gray-50: #f9fafb;
-    --gray-200: #e5e7eb;
-    --gray-300: #d1d5db;
-    --gray-400: #9ca3af;
-    --gray-500: #6b7280;
-    --gray-700: #374151;
-    --gray-900: #111827;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { height: 100%; }
-  body {
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    font-size: 14px;
-    color: var(--gray-900);
-    background: #fff;
-    -webkit-font-smoothing: antialiased;
-  }
+  /* Hallmark · sign-in · refract: water/pool · the form on plaster, the light on the far side, the tagline on clear glass lying in it */
+  /* Hallmark · dropped "Operations portal" pill and its dot · 54 and 63 name an eyebrow and a decorative dot; the brand line already says what this is */
+  /* Hallmark · reworded "Ah Liki Samoa &mdash; Apia, Samoa" to "Ah Liki Samoa, Apia" · 19 names the dash */
+  body { background: var(--color-paper); }
+  .auth { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); min-height: 100vh; min-height: 100dvh; }
 
-  .auth { display: grid; grid-template-columns: 1.1fr 1fr; min-height: 100vh; }
+  /* Form side */
+  .side { display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-xl); padding: var(--space-xl) clamp(24px, 6vw, 96px); }
+  .brand-top { display: flex; align-items: center; gap: var(--space-sm); color: var(--color-ink); }
+  .brand-top img { width: 44px; height: 44px; object-fit: contain; background: var(--color-light); border-radius: var(--radius-inner); padding: var(--space-2xs);
+    box-shadow: var(--edge-rule), var(--shadow-card); }
+  .brand-top .name { font-family: var(--font-display); font-weight: 500; font-size: var(--text-lg); line-height: 1.2; letter-spacing: -0.01em; }
+  .brand-top .name small { display: block; font-family: var(--font-body); font-weight: 400; font-size: var(--text-xs); color: var(--color-muted); letter-spacing: 0; }
 
-  /* ---------- Brand panel ---------- */
-  .brand {
-    position: relative;
-    overflow: hidden;
-    color: #fff;
-    padding: 48px 56px;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    background:
-      radial-gradient(1200px 600px at -10% -10%, rgba(63,138,95,.45), transparent 60%),
-      radial-gradient(900px 500px at 110% 110%, rgba(45,92,66,.6), transparent 60%),
-      linear-gradient(160deg, var(--green-dark) 0%, var(--green-950) 100%);
-  }
-  .brand::before {
-    content: "";
-    position: absolute; inset: 0;
-    background-image:
-      linear-gradient(rgba(255,255,255,.04) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(255,255,255,.04) 1px, transparent 1px);
-    background-size: 44px 44px;
-    mask-image: radial-gradient(ellipse at 30% 40%, #000 20%, transparent 75%);
-    -webkit-mask-image: radial-gradient(ellipse at 30% 40%, #000 20%, transparent 75%);
-    pointer-events: none;
-  }
-  .brand > * { position: relative; }
-  .brand-top { display: flex; align-items: center; gap: 12px; }
-  .brand-top img {
-    width: 44px; height: 44px; object-fit: contain;
-    background: #fff; border-radius: 10px; padding: 4px;
-    box-shadow: 0 4px 14px rgba(0,0,0,.25);
-  }
-  .brand-top .name { font-weight: 600; font-size: 15px; line-height: 1.2; }
-  .brand-top .name small { display: block; font-weight: 400; font-size: 12px; opacity: .65; }
+  .form-wrap { width: 100%; max-width: 400px; }
+  .form-wrap h1 { font-family: var(--font-display); font-weight: 400; font-size: var(--text-5xl); letter-spacing: var(--tracking-display); line-height: 1.04;
+    color: var(--color-ink); max-width: 20ch; }
+  .form-wrap .sub { color: var(--color-muted); font-size: var(--text-lg); margin: var(--space-xs) 0 var(--space-xl); }
 
-  .brand-hero { max-width: 440px; }
-  .brand-hero .eyebrow {
-    display: inline-flex; align-items: center; gap: 8px;
-    font-size: 12px; font-weight: 500; letter-spacing: .04em;
-    padding: 6px 12px; border-radius: 999px;
-    background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14);
-    margin-bottom: 20px;
-  }
-  .brand-hero .eyebrow .dot { width: 6px; height: 6px; border-radius: 50%; background: #6ee7a8; box-shadow: 0 0 0 3px rgba(110,231,168,.2); }
-  .brand-hero h2 { font-size: 36px; line-height: 1.15; font-weight: 700; letter-spacing: -.02em; margin-bottom: 14px; }
-  .brand-hero p { font-size: 15px; line-height: 1.6; color: rgba(255,255,255,.72); }
+  .auth-alert { display: flex; gap: var(--space-sm); align-items: flex-start; padding: var(--space-sm) var(--space-md); margin-bottom: var(--space-lg);
+    border-radius: var(--radius-inner); font-size: var(--text-sm); background: var(--color-bad-soft); border: 1px solid var(--color-bad-line); color: var(--color-bad-ink); }
+  .auth-alert svg { flex: none; width: 16px; height: 16px; margin-top: var(--space-3xs); stroke: currentColor; }
 
-  .features { list-style: none; margin-top: 32px; display: grid; gap: 14px; }
-  .features li { display: flex; align-items: center; gap: 12px; font-size: 14px; color: rgba(255,255,255,.85); }
-  .features .ico {
-    flex: none; width: 32px; height: 32px; border-radius: 8px;
-    display: grid; place-items: center;
-    background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.12);
-  }
-  .features svg { width: 16px; height: 16px; stroke: #b7e4c7; }
-
-  .brand-foot { font-size: 12px; color: rgba(255,255,255,.5); }
-
-  /* ---------- Form panel ---------- */
-  .panel {
-    display: flex; align-items: center; justify-content: center;
-    padding: 48px 24px;
-    background: var(--gray-50);
-  }
-  .card { width: 100%; max-width: 400px; }
-  .card-logo { display: none; text-align: center; margin-bottom: 24px; }
-  .card-logo img { width: 72px; height: 72px; object-fit: contain; }
-
-  .card h1 { font-size: 26px; font-weight: 700; letter-spacing: -.02em; margin-bottom: 6px; }
-  .card .sub { color: var(--gray-500); font-size: 14px; margin-bottom: 28px; }
-
-  .alert {
-    display: flex; gap: 10px; align-items: flex-start;
-    padding: 12px 14px; margin-bottom: 20px;
-    border-radius: 10px; font-size: 13px;
-    background: #fef2f2; border: 1px solid #fecaca; color: #991b1b;
-  }
-  .alert svg { flex: none; width: 16px; height: 16px; margin-top: 1px; stroke: currentColor; }
-
-  .field { margin-bottom: 18px; }
-  .field label { display: block; font-size: 13px; font-weight: 500; color: var(--gray-700); margin-bottom: 6px; }
+  .field { margin-bottom: var(--space-md); }
+  .field label { display: block; font-size: var(--text-sm); font-weight: 500; color: var(--color-ink-2); margin-bottom: var(--space-xs); }
   .input-wrap { position: relative; }
-  .input-wrap .lead {
-    position: absolute; left: 14px; top: 50%; transform: translateY(-50%);
-    width: 18px; height: 18px; stroke: var(--gray-400); pointer-events: none;
-    transition: stroke .15s;
-  }
-  .input-wrap input {
-    width: 100%; height: 46px;
-    padding: 0 44px 0 42px;
-    font: inherit; font-size: 14px; color: var(--gray-900);
-    background: #fff;
-    border: 1px solid var(--gray-300); border-radius: 10px;
-    outline: none;
-    transition: border-color .15s, box-shadow .15s;
-  }
-  .input-wrap input::placeholder { color: var(--gray-400); }
-  .input-wrap input:hover { border-color: var(--gray-400); }
-  .input-wrap input:focus { border-color: var(--green-mid); box-shadow: 0 0 0 4px rgba(45,92,66,.12); }
-  .input-wrap:focus-within .lead { stroke: var(--green-mid); }
-  .has-error .input-wrap input { border-color: #fca5a5; }
+  .input-wrap .lead { position: absolute; left: var(--space-md); top: 50%; transform: translateY(-50%); width: 18px; height: 18px;
+    stroke: var(--color-muted); pointer-events: none; transition: stroke var(--dur-micro) var(--ease-out); }
+  .input-wrap input { width: 100%; height: 48px; padding: 0 var(--space-2xl) 0 calc(var(--space-xl) + var(--space-2xs));
+    font: inherit; font-size: var(--text-lg); color: var(--color-ink); background: var(--color-light);
+    border: 1px solid var(--color-field-edge); border-radius: var(--radius-pill); box-shadow: inset 0 1px 2px oklch(40% 0.04 230 / 0.06);
+    transition: border-color var(--dur-micro) var(--ease-out); }
+  .input-wrap input::placeholder { color: var(--color-faint); }
+  .input-wrap input:hover { border-color: var(--color-ink-2); }
+  .input-wrap input:focus { outline: 2px solid var(--color-focus); outline-offset: -1px; border-color: var(--color-focus); }
+  .input-wrap:focus-within .lead { stroke: var(--color-accent); }
+  .has-error .input-wrap input { border-color: var(--color-bad); }
 
-  .toggle-pw {
-    position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
-    width: 34px; height: 34px; border: 0; border-radius: 8px;
-    background: transparent; cursor: pointer;
-    display: grid; place-items: center;
-  }
-  .toggle-pw:hover { background: var(--gray-50); }
-  .toggle-pw:focus-visible { outline: 2px solid var(--green-mid); outline-offset: 1px; }
-  .toggle-pw svg { width: 18px; height: 18px; stroke: var(--gray-500); }
+  .toggle-pw { position: absolute; right: var(--space-2xs); top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border: 0;
+    border-radius: var(--radius-pill); background: transparent; cursor: pointer; display: grid; place-items: center;
+    transition: background-color var(--dur-micro) var(--ease-out); }
+  .toggle-pw:hover { background: var(--color-accent-soft); }
+  .toggle-pw:active { background: var(--color-accent-soft-2); }
+  .toggle-pw:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+  .toggle-pw svg { width: 18px; height: 18px; stroke: var(--color-ink-2); }
 
-  .btn {
-    width: 100%; height: 46px; margin-top: 8px;
-    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-    font: inherit; font-size: 14px; font-weight: 600; color: #fff;
-    background: linear-gradient(180deg, var(--green-mid), var(--green-dark));
-    border: 0; border-radius: 10px; cursor: pointer;
-    box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 6px 16px rgba(26,58,42,.25);
-    transition: transform .1s, box-shadow .15s, filter .15s;
-  }
-  .btn:hover { filter: brightness(1.08); box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 10px 22px rgba(26,58,42,.3); }
-  .btn:active { transform: translateY(1px); }
-  .btn:focus-visible { outline: 3px solid rgba(45,92,66,.35); outline-offset: 2px; }
-  .btn svg { width: 16px; height: 16px; stroke: #fff; transition: transform .15s; }
-  .btn:hover svg { transform: translateX(2px); }
-  .btn[disabled] { opacity: .75; cursor: progress; }
+  .submit { width: 100%; height: 48px; margin-top: var(--space-xs); display: inline-flex; align-items: center; justify-content: center;
+    font: inherit; font-size: var(--text-lg); font-weight: 500; color: var(--color-accent-ink); background: var(--color-accent);
+    border: 0; border-radius: var(--radius-pill); cursor: pointer;
+    box-shadow: inset 0 1px 0 color-mix(in oklab, var(--color-light) 28%, transparent), 8px 16px 30px -16px oklch(45% 0.12 234 / 0.75);
+    transition: background-color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out); }
+  .submit:hover { background: var(--color-accent-hi); }
+  .submit:active { transform: translateY(1px); }
+  .submit:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px; }
+  .submit[disabled] { opacity: .55; cursor: not-allowed; }
 
-  .secure {
-    display: flex; align-items: center; justify-content: center; gap: 6px;
-    margin-top: 24px; font-size: 12px; color: var(--gray-500);
-  }
-  .secure svg { width: 14px; height: 14px; stroke: var(--gray-400); }
-  .card-foot { text-align: center; margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--gray-200); font-size: 12px; color: var(--gray-400); }
+  .secure { display: flex; align-items: center; gap: var(--space-xs); margin-top: var(--space-lg); font-size: var(--text-sm); color: var(--color-muted); }
+  .secure svg { width: 15px; height: 15px; stroke: var(--color-muted); flex: none; }
+  .side-foot { font-size: var(--text-xs); color: var(--color-muted); }
 
-  /* ---------- Responsive ---------- */
+  /* The pool */
+  .pool { position: relative; margin: var(--space-sm); border-radius: calc(var(--radius-card) + var(--space-xs)); overflow: hidden; isolation: isolate;
+    background: linear-gradient(170deg, var(--color-shade) 0%, var(--color-shade-2) 100%);
+    box-shadow: var(--shadow-cast), inset 0 0 0 1px color-mix(in oklab, var(--color-light) 55%, transparent);
+    display: flex; align-items: flex-end; padding: clamp(24px, 4vw, 56px); }
+  .pool .water { position: absolute; inset: 0; z-index: -1; }
+  .clear { width: 100%; max-width: 460px; padding: var(--space-xl) var(--space-xl) var(--space-lg); border-radius: var(--radius-card); color: var(--color-ink);
+    background: var(--glass); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+    box-shadow: var(--edge-light), var(--shadow-cast); }
+  .clear h2 { font-family: var(--font-display); font-weight: 400; font-size: var(--text-4xl); line-height: 1.08; letter-spacing: var(--tracking-display); max-width: 22ch; }
+  .clear p { font-size: var(--text-lg); line-height: 1.55; color: var(--color-ink-2); margin-top: var(--space-sm); max-width: 44ch; }
+  .features { list-style: none; margin-top: var(--space-lg); border-top: 1px solid color-mix(in oklab, var(--color-ink) 12%, transparent); }
+  .features li { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-sm) 0; font-size: var(--text-md); color: var(--color-ink-2);
+    border-bottom: 1px solid color-mix(in oklab, var(--color-ink) 8%, transparent); }
+  .features li:last-child { border-bottom: 0; padding-bottom: 0; }
+  .features svg { width: 18px; height: 18px; stroke: var(--color-accent); flex: none; }
+  .pool-pause { position: absolute; top: var(--space-md); right: var(--space-md); width: 40px; height: 40px; border: 0; border-radius: var(--radius-pill);
+    background: var(--glass); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); color: var(--color-ink-2); cursor: pointer;
+    display: grid; place-items: center; box-shadow: var(--edge-light); transition: background-color var(--dur-micro) var(--ease-out); }
+  .pool-pause:hover { background: var(--glass-strong); color: var(--color-ink); }
+  .pool-pause:active { transform: scale(.94); }
+  .pool-pause svg { width: 16px; height: 16px; fill: currentColor; }
+  .pool-pause .ic-play { display: none; }
+  .pool-pause[aria-pressed="true"] .ic-pause { display: none; }
+  .pool-pause[aria-pressed="true"] .ic-play { display: block; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .form-wrap, .clear { animation: arrive var(--dur-long) var(--ease-out) both; }
+    .clear { animation-delay: 80ms; }
+  }
+  @keyframes arrive { from { opacity: 0; transform: translateY(10px); } }
+
   @media (max-width: 900px) {
-    .auth { grid-template-columns: 1fr; }
-    .brand { display: none; }
-    .panel { min-height: 100vh; background: #fff; }
-    .card-logo { display: block; }
-    .card h1, .card .sub { text-align: center; }
-    .input-wrap input { font-size: 16px; } /* stops iOS zooming on focus */
+    .auth { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+    .pool { order: -1; min-height: 140px; padding: var(--space-md); margin-bottom: 0; }
+    .clear { display: none; }
+    .side { padding: var(--space-lg) var(--space-md) var(--space-lg); gap: var(--space-lg); }
+    .form-wrap h1 { font-size: var(--text-4xl); }
+    .form-wrap .sub { margin-bottom: var(--space-lg); }
+    .input-wrap input { font-size: 16px; }
   }
 </style>
 </head>
 <body>
 <div class="auth">
 
-  <aside class="brand">
+  <main class="side">
     <div class="brand-top">
-      <img src="{% static 'image/ahliki_logo.png' %}" alt="Ah Liki logo">
+      <img src="{% static 'image/ahliki_logo.png' %}" alt="" width="44" height="44">
       <div class="name">Ah Liki Investment Corp<small>Information Management System</small></div>
     </div>
 
-    <div class="brand-hero">
-      <span class="eyebrow"><span class="dot"></span>Operations portal</span>
-      <h2>Your inventory, warehouse and containers in one place.</h2>
-      <p>Track stock levels, manage shelves and follow every container from arrival to dispatch.</p>
-      <ul class="features">
-        <li>
-          <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg></span>
-          Real-time stock and product tracking
-        </li>
-        <li>
-          <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/></svg></span>
-          Warehouse shelves with QR labelling
-        </li>
-        <li>
-          <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 17h15V5H1z"/><path d="M16 9h4l3 4v4h-7"/><circle cx="5.5" cy="18.5" r="2"/><circle cx="18.5" cy="18.5" r="2"/></svg></span>
-          Container shipments and arrivals
-        </li>
-      </ul>
-    </div>
-
-    <div class="brand-foot">&copy; {% now "Y" %} Ah Liki Samoa &mdash; Apia, Samoa</div>
-  </aside>
-
-  <main class="panel">
-    <div class="card">
-      <div class="card-logo">
-        <img src="{% static 'image/ahliki_logo.png' %}" alt="Ah Liki logo">
-      </div>
-
+    <div class="form-wrap">
       <h1>Welcome back</h1>
       <p class="sub">Sign in to your account to continue.</p>
 
       {% if form.errors %}
-      <div class="alert" role="alert">
-        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>
+      <div class="auth-alert" role="alert">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>
         <span>The username or password you entered is incorrect. Please try again.</span>
       </div>
       {% endif %}
@@ -237,7 +142,7 @@
         <div class="field{% if form.errors %} has-error{% endif %}">
           <label for="id_username">Username</label>
           <div class="input-wrap">
-            <svg class="lead" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+            <svg class="lead" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
             <input type="text" id="id_username" name="username" value="{{ form.username.value|default_if_none:'' }}" autocomplete="username" autocapitalize="none" autofocus required placeholder="Enter your username">
           </div>
         </div>
@@ -245,28 +150,51 @@
         <div class="field{% if form.errors %} has-error{% endif %}">
           <label for="id_password">Password</label>
           <div class="input-wrap">
-            <svg class="lead" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+            <svg class="lead" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
             <input type="password" id="id_password" name="password" autocomplete="current-password" required placeholder="Enter your password">
             <button type="button" class="toggle-pw" id="toggle-pw" aria-label="Show password" aria-pressed="false">
-              <svg id="eye" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>
+              <svg id="eye" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>
             </button>
           </div>
         </div>
 
-        <button type="submit" class="btn" id="submit-btn">
-          <span>Sign in</span>
-          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-        </button>
+        <button type="submit" class="submit" id="submit-btn"><span>Sign in</span></button>
       </form>
 
-      <div class="secure">
-        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+      <p class="secure">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
         Authorised staff only. Activity is logged.
-      </div>
-
-      <div class="card-foot">Ah Liki Samoa &mdash; Apia, Samoa</div>
+      </p>
     </div>
+
+    <p class="side-foot">&copy; {% now "Y" %} Ah Liki Samoa, Apia</p>
   </main>
+
+  <aside class="pool" aria-label="About this system">
+    <canvas class="water" aria-hidden="true"></canvas>
+    <button type="button" class="pool-pause" data-water-toggle aria-pressed="false" aria-label="Pause the moving water">
+      <svg class="ic-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+      <svg class="ic-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z"/></svg>
+    </button>
+    <div class="clear">
+      <h2>Your inventory, warehouse and containers in one place.</h2>
+      <p>Track stock levels, manage shelves and follow every container from arrival to dispatch.</p>
+      <ul class="features">
+        <li>
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>
+          Real-time stock and product tracking
+        </li>
+        <li>
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/></svg>
+          Warehouse shelves with QR labelling
+        </li>
+        <li>
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 17h15V5H1z"/><path d="M16 9h4l3 4v4h-7"/><circle cx="5.5" cy="18.5" r="2"/><circle cx="18.5" cy="18.5" r="2"/></svg>
+          Container shipments and arrivals
+        </li>
+      </ul>
+    </div>
+  </aside>
 
 </div>
 
@@ -292,5 +220,6 @@
     });
   })();
 </script>
+<script src="{% static 'js/water.js' %}" defer></script>
 </body>
 </html>

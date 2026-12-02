@@ -28,15 +28,15 @@
 <div class="card" style="margin-bottom:16px;border-left:4px solid var(--green-mid)">
   <div class="card-body" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;padding:14px 18px">
     <div>
-      <div style="font-size:11px;font-weight:700;color:var(--gray-500);text-transform:uppercase;margin-bottom:3px">Product</div>
+      <div style="font-size:11px;font-weight:700;color:var(--gray-500); margin-bottom:3px">Product</div>
       <div style="font-size:14px;font-weight:600">{{ pallet.product.name }}</div>
     </div>
     <div>
-      <div style="font-size:11px;font-weight:700;color:var(--gray-500);text-transform:uppercase;margin-bottom:3px">Supplier</div>
+      <div style="font-size:11px;font-weight:700;color:var(--gray-500); margin-bottom:3px">Supplier</div>
       <div style="font-size:14px">{% if pallet.product.supplier %}{{ pallet.product.supplier.name }}{% else %}—{% endif %}</div>
     </div>
     <div>
-      <div style="font-size:11px;font-weight:700;color:var(--gray-500);text-transform:uppercase;margin-bottom:3px">Current Shelf</div>
+      <div style="font-size:11px;font-weight:700;color:var(--gray-500); margin-bottom:3px">Current Shelf</div>
       <div>
         {% with loc=pallet.current_location %}
         {% if loc %}<span class="badge badge-blue" style="font-size:16px;font-weight:800;padding:4px 12px">{{ loc.code }}</span>
@@ -45,7 +45,7 @@
       </div>
     </div>
     <div>
-      <div style="font-size:11px;font-weight:700;color:var(--gray-500);text-transform:uppercase;margin-bottom:3px">Received</div>
+      <div style="font-size:11px;font-weight:700;color:var(--gray-500); margin-bottom:3px">Received</div>
       <div style="font-size:13px">{{ pallet.created_at|date:"d M Y H:i" }}</div>
     </div>
   </div>

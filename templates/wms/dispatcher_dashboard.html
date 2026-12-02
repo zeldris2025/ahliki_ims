@@ -42,20 +42,22 @@
   width: 100%;
   margin-top: 16px;
   padding: 28px 24px;
-  border-radius: 16px;
-  background: #1a3a2a;
-  color: #fff;
+  border-radius: var(--radius-card);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, var(--color-light) 28%, transparent), var(--shadow-lift);
   text-decoration: none;
   font-size: 20px;
   font-weight: 800;
-  transition: background 0.15s, transform 0.15s;
+  transition: background-color var(--dur-micro) var(--ease-out), transform var(--dur-short) var(--ease-out);
   cursor: pointer;
   border: none;
 }
-.dis-pending-btn:hover { background: #22543d; transform: translateY(-2px); }
+.dis-pending-btn:hover { background: var(--color-accent-hi); transform: translateY(-2px); }
+.dis-pending-btn:active { transform: translateY(0); }
 .dis-pending-badge {
-  background: #fbbf24;
-  color: #1a3a2a;
+  background: var(--color-warn);
+  color: var(--color-ink);
   border-radius: 999px;
   padding: 3px 14px;
   font-size: 15px;

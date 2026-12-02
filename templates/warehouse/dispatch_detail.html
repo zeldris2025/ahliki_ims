@@ -128,14 +128,14 @@
       {% if invoice.dispatch_status != 'dispatched' %}
       <div style="padding:16px 20px;border-top:1px solid var(--gray-200)">
         <div id="adjustmentBanner" style="display:none;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:14px 16px;margin-bottom:14px">
-          <label style="display:block;font-size:12px;font-weight:700;color:#92400e;margin-bottom:6px;text-transform:uppercase;letter-spacing:0.04em">⚠️ Quantities adjusted — reason required <span style="color:#dc2626">*</span></label>
+          <label style="display:block;font-size:12px;font-weight:700;color:#92400e;margin-bottom:6px; ">⚠️ Quantities adjusted — reason required <span style="color:#dc2626">*</span></label>
           <textarea name="adjustment_reason" id="adjustmentReason" rows="3" placeholder="Explain the adjustment…" style="width:100%;padding:8px 12px;border:1px solid #fde68a;border-radius:7px;font-size:13px;resize:vertical;font-family:inherit;background:#fffde7" oninput="updateState()"></textarea>
         </div>
         <div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap">
           <div style="flex:1;min-width:180px">
-            <label style="display:block;font-size:12px;font-weight:600;color:var(--gray-500);margin-bottom:5px;text-transform:uppercase;letter-spacing:0.04em">Delivery Truck Plate #</label>
+            <label style="display:block;font-size:12px;font-weight:600;color:var(--gray-500);margin-bottom:5px; ">Delivery Truck Plate #</label>
             <input type="text" name="truck_plate" id="truckPlate" placeholder="e.g. S1234" maxlength="50"
-              style="width:100%;padding:8px 12px;border:1px solid var(--gray-200);border-radius:7px;font-size:14px;font-family:monospace;text-transform:uppercase;letter-spacing:1px"
+              style="width:100%;padding:8px 12px;border:1px solid var(--gray-200);border-radius:7px;font-size:14px;font-family:monospace; "
               oninput="this.value=this.value.toUpperCase();updateState()">
             <p style="margin:4px 0 0;font-size:11px;color:var(--gray-400)">Required before submission.</p>
           </div>
@@ -162,7 +162,7 @@
           <div class="form-group" style="margin-bottom:16px">
             <label style="display:block;font-size:13px;font-weight:600;margin-bottom:6px">Delivery Truck Plate # <span style="color:#dc2626">*</span></label>
             <input type="text" name="truck_plate" placeholder="e.g. S1234" maxlength="50" required
-              style="width:100%;max-width:240px;padding:8px 12px;border:1px solid var(--gray-200);border-radius:7px;font-size:14px;font-family:monospace;text-transform:uppercase;letter-spacing:1px"
+              style="width:100%;max-width:240px;padding:8px 12px;border:1px solid var(--gray-200);border-radius:7px;font-size:14px;font-family:monospace; "
               oninput="this.value=this.value.toUpperCase()">
           </div>
           <div class="form-group" style="margin-bottom:16px">
@@ -225,7 +225,7 @@
       {% for comment in comments %}
       <div style="background:var(--gray-50,#f9fafb);border:1px solid var(--gray-200);border-radius:10px;padding:12px 16px">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
-          <div style="width:30px;height:30px;border-radius:50%;background:#1a3a2a;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px">
+          <div style="width:30px;height:30px;border-radius:50%;background:var(--color-accent);color:var(--color-accent-ink);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px">
             {% if comment.author %}{{ comment.author.first_name|first|upper|default:comment.author.username|first|upper }}{% else %}S{% endif %}
           </div>
           <div>

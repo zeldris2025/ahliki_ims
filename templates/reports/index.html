@@ -76,7 +76,7 @@ new Chart(document.getElementById('monthlyChart'), {
   type: 'line',
   data: {
     labels: d.map(x => x.month),
-    datasets: [{ label: 'SAT$', data: d.map(x => x.amount), borderColor: '#1a3a2a', backgroundColor: 'rgba(26,58,42,0.1)', tension: 0.3, fill: true, pointBackgroundColor: '#1a3a2a' }]
+    datasets: [{ label: 'SAT$', data: d.map(x => x.amount), borderColor: getComputedStyle(document.documentElement).getPropertyValue('--chart-brand').trim() || '#1f6fa8', backgroundColor: (getComputedStyle(document.documentElement).getPropertyValue('--chart-brand').trim() || '#1f6fa8') + '1F', tension: 0.3, fill: true, pointBackgroundColor: getComputedStyle(document.documentElement).getPropertyValue('--chart-brand').trim() || '#1f6fa8' }]
   },
   options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { callback: v => 'SAT$' + v.toLocaleString() } } } }
 });

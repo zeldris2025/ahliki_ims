@@ -52,10 +52,13 @@
   }
 
   /* Validated categorical order (reference palette) for multi-series; brand blue for one series. */
-  var S = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100'];
-  var BRAND = '#2457A7';
-  var STATUS = { good: '#0ca30c', warn: '#fab219', crit: '#d03b3b' };
-  var INK = '#172B4D', MUTED = '#64748B', GRID = '#EDF0F5';
+  /* Colours come from the --chart-* tokens in main.css, so the charts follow the theme. */
+  var css = getComputedStyle(document.documentElement);
+  function tok(name, fallback) { return css.getPropertyValue(name).trim() || fallback; }
+  var S = [tok('--chart-1', '#1f6fa8'), tok('--chart-2', '#e0773f'), tok('--chart-3', '#2b9a8c'), tok('--chart-4', '#d9a21b')];
+  var BRAND = tok('--chart-brand', '#1f6fa8');
+  var STATUS = { good: tok('--chart-good', '#2f9a62'), warn: tok('--chart-warn', '#e3a92a'), crit: tok('--chart-crit', '#d2483c') };
+  var INK = tok('--chart-ink', '#1a2c40'), MUTED = tok('--chart-muted', '#5d6b7c'), GRID = tok('--chart-grid', '#e6ebef');
   var nf = new Intl.NumberFormat('en-NZ', { maximumFractionDigits: 0 });
   var money = function (v) { return 'SAT$' + nf.format(v); };
   var compact = new Intl.NumberFormat('en-NZ', { notation: 'compact', maximumFractionDigits: 1 });
@@ -67,7 +70,7 @@
       interaction: { mode: 'index', intersect: false },
       plugins: {
         legend: { display: false, labels: { color: INK, boxWidth: 10, boxHeight: 10, usePointStyle: true, pointStyle: 'rectRounded', padding: 14 } },
-        tooltip: { backgroundColor: '#14243A', titleColor: '#fff', bodyColor: '#E3E8EF', padding: 10, cornerRadius: 8,
+        tooltip: { backgroundColor: tok('--chart-tip', '#1a2c40'), titleColor: tok('--chart-tip-ink', '#fdfcf6'), bodyColor: tok('--chart-tip-body', '#dbe6ee'), padding: 10, cornerRadius: 12,
                    boxPadding: 4, usePointStyle: true }
       }
     }, opts || {});
@@ -77,7 +80,7 @@
       ticks: { color: MUTED, padding: 6, callback: function (v) { return fmt ? fmt(v) : compact.format(v); } } }, extra || {});
   }
   function catAxis(extra) {
-    return Object.assign({ grid: { display: false }, border: { color: '#CDD5E0' }, ticks: { color: MUTED, autoSkipPadding: 10 } }, extra || {});
+    return Object.assign({ grid: { display: false }, border: { color: tok('--chart-axis', '#c9d2da') }, ticks: { color: MUTED, autoSkipPadding: 10 } }, extra || {});
   }
   function make(id, config) {
     var el = document.getElementById(id);
@@ -90,11 +93,11 @@
   }
   function bar(color, horizontal) {
     return { backgroundColor: color, borderRadius: 4, borderSkipped: horizontal ? 'left' : 'bottom',
-             borderColor: '#fff', borderWidth: 0, maxBarThickness: horizontal ? 22 : 34, categoryPercentage: .8, barPercentage: .9 };
+             borderColor: tok('--water-light', '#fdfcf6'), borderWidth: 0, maxBarThickness: horizontal ? 22 : 34, categoryPercentage: .8, barPercentage: .9 };
   }
 
   whenChart(function () {
-    Chart.defaults.font.family = "Inter, -apple-system, 'Segoe UI', sans-serif";
+    Chart.defaults.font.family = "'Funnel Sans', ui-sans-serif, system-ui, 'Segoe UI', sans-serif";
     Chart.defaults.font.size = 12;
     Chart.defaults.color = MUTED;
 
@@ -102,7 +105,7 @@
     if (D.health) make('chHealth', {
       type: 'doughnut',
       data: { labels: D.health.labels, datasets: [{ data: D.health.values,
-        backgroundColor: [STATUS.good, STATUS.warn, STATUS.crit], borderColor: '#fff', borderWidth: 2, hoverOffset: 4 }] },
+        backgroundColor: [STATUS.good, STATUS.warn, STATUS.crit], borderColor: tok('--water-light', '#fdfcf6'), borderWidth: 2, hoverOffset: 4 }] },
       options: base({ cutout: '70%', interaction: { mode: 'nearest' },
         plugins: { legend: { display: false }, tooltip: base().plugins.tooltip } })
     });
@@ -131,7 +134,7 @@
       movement = make('chMovement', {
         type: 'bar',
         data: { labels: D.movement.labels, datasets: MV.map(function (m, i) {
-          return Object.assign({ label: m[1], data: D.movement.series[m[0]].units, _kind: m[0] }, bar(S[i]), { borderWidth: { top: 2 }, borderColor: '#fff', borderRadius: 3 });
+          return Object.assign({ label: m[1], data: D.movement.series[m[0]].units, _kind: m[0] }, bar(S[i]), { borderWidth: { top: 2 }, borderColor: tok('--water-light', '#fdfcf6'), borderRadius: 3 });
         }) },
         options: base({ plugins: { legend: { display: true, position: 'bottom', labels: base().plugins.legend.labels }, tooltip: base().plugins.tooltip },
           scales: { x: catAxis({ stacked: true, ticks: { color: MUTED, maxRotation: 0, autoSkipPadding: 14 } }), y: axis(null, { stacked: true, beginAtZero: true }) } })

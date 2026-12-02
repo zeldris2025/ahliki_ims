@@ -35,7 +35,7 @@
     <div class="card" style="margin-bottom:14px">
       <div class="card-body" style="padding:14px">
         <button onclick="toggleScanner()" id="scan-btn"
-          style="display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:16px;font-size:16px;font-weight:700;border-radius:10px;border:none;background:#1d4ed8;color:#fff;cursor:pointer;min-height:56px">
+          style="display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:16px;font-size:16px;font-weight:700;border-radius:10px;border:none;background:var(--color-accent);color:var(--color-accent-ink);border-radius:999px;cursor:pointer;min-height:56px">
           📷 Scan Pallet QR Code
         </button>
         <div id="reader" class="scanner-container" style="display:none;margin-top:10px"></div>
@@ -156,7 +156,7 @@ function stopScanner() {
   scanning = false;
   const btn = document.getElementById('scan-btn');
   btn.textContent = '📷 Scan Pallet QR Code';
-  btn.style.background = '#1d4ed8';
+  btn.style.background = 'var(--color-accent)';
   document.getElementById('reader').style.display = 'none';
 }
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#14243A">
+<meta name="theme-color" content="#f4f3ee">
 <title>{% block title %}Ah Liki IMS{% endblock %}</title>
 {% load static %}
 {% load custom_tags %}
@@ -11,7 +11,8 @@
   /* Restore the collapsed sidebar before first paint, so the page doesn't jump. */
   try { if (localStorage.getItem('ims.nav.collapsed') === '1') document.documentElement.classList.add('nav-collapsed'); } catch (e) {}
 </script>
-<link rel="preload" href="{% static 'vendor/inter/inter-latin-wght-normal.woff2' %}" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{% static 'vendor/funnel/funnel-sans-latin.woff2' %}" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{% static 'vendor/funnel/funnel-display-latin.woff2' %}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{% static 'css/main.css' %}">
 <link rel="icon" type="image/png" href="{% static 'image/ahliki_logo_128.png' %}">
 {% block head_js %}{% endblock %}
@@ -28,6 +29,7 @@
 <div class="layout{% if user_role == 'wms_operator' or user_role == 'wms_dispatcher' %} wms-op-layout{% endif %}">
 
   <aside class="sidebar" id="sidebar" aria-label="Main menu">
+    <div class="sidebar-sheet">
     <div class="sidebar-brand">
       <a href="{% url 'home' %}" class="logo" title="Ah Liki Wholesale — home">
         <img src="{% static 'image/ahliki_logo_128.png' %}" alt="" class="logo-image" width="40" height="37">
@@ -60,6 +62,7 @@
     <div class="sidebar-foot">
       <span class="site-chip" title="Invoice sites you can see">{% icon 'map' %}<span class="nav-label">{{ site_label }}</span></span>
       <button type="button" class="collapse-btn" id="collapseBtn" aria-label="Collapse menu" title="Collapse menu">{% icon 'panel' %}</button>
+    </div>
     </div>
   </aside>
 
@@ -156,7 +159,6 @@
 {% endwith %}
 {% endwith %}
 
-<script src="{% static 'js/app.js' %}"></script>
-{% block extra_js %}{% endblock %}
+<script src="{% static 'js/app.js' %}"></script>{% block extra_js %}{% endblock %}
 </body>
 </html>

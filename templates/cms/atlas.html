@@ -25,7 +25,7 @@
 .atlas-ct .top { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 .atlas-search { padding: 12px 16px 0; }
 .atlas-search .cms-search input { background: #fff; }
-.atlas-section { padding: 10px 16px 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--cms-muted); background: #fafbfc; border-bottom: 1px solid #f1f2f5; }
+.atlas-section { padding: 10px 16px 6px; font-size: 11px; font-weight: 700;  color: var(--cms-muted); background: #fafbfc; border-bottom: 1px solid #f1f2f5; }
 .atlas-ct.flash { animation: atlasFlash 1.6s ease; }
 @keyframes atlasFlash { 0%, 40% { background: #fef6dc; } 100% { background: transparent; } }
 .atlas-side mark { background: #fde68a; color: inherit; border-radius: 2px; padding: 0 1px; }
@@ -243,7 +243,7 @@
     }
     if (hits.length) {
       html += '<div class="atlas-section">Containers</div>' + hits.slice(0, 150).map(([y, c]) => `<a class="atlas-ct" href="#" data-yard="${y.id}" data-ct="${c.id}">
-        <div class="top"><span class="cms-code">${hl(c.code)}</span><span class="cms-status ${c.status}">${c.status_label.toUpperCase()}</span></div>
+        <div class="top"><span class="cms-code">${hl(c.code)}</span><span class="cms-status ${c.status}">${c.status_label}</span></div>
         ${c.description ? `<div class="cms-sub" style="margin-top:2px">${hl(c.description)}</div>` : ''}
         <div class="top" style="margin-top:6px"><span class="cms-sub">📍 <strong>${esc(y.code)}</strong> · <span class="cms-owner">${hl(c.owner)}</span>${c.driver ? ' · 🚚 ' + hl(c.driver) : ''}${c.vessel ? ' · ' + hl(c.vessel) : ''}</span>${dueBadge(c)}</div></a>`).join('');
       if (hits.length > 150) html += `<div class="cms-pager">Showing 150 of ${hits.length} — type more to narrow it down.</div>`;
@@ -285,7 +285,7 @@
         <a class="cms-icon-btn" href="${y.add_url}">➕ Add here</a></div>`;
     body.innerHTML = (query.length && !yardMatches(y) ? `<div class="atlas-section">Matching “${esc(query.join(' '))}”</div>` : '') +
       (list.length ? list.map(c => `<a class="atlas-ct" data-ct="${c.id}" href="${c.edit_url}?next=${encodeURIComponent(location.pathname + '?yard=' + y.id)}">
-        <div class="top"><span class="cms-code">${hl(c.code)}</span><span class="cms-status ${c.status}">${c.status_label.toUpperCase()}</span></div>
+        <div class="top"><span class="cms-code">${hl(c.code)}</span><span class="cms-status ${c.status}">${c.status_label}</span></div>
         ${c.description ? `<div class="cms-sub" style="margin-top:2px">${hl(c.description)}</div>` : ''}
         <div class="top" style="margin-top:6px"><span class="cms-sub"><span class="cms-owner">${hl(c.owner)}</span> ${c.arrival ? '· ' + esc(c.arrival) : ''}${c.driver ? ' · 🚚 ' + hl(c.driver) : ''}</span>${dueBadge(c)}</div></a>`).join('')
       : `<div class="cms-empty"><strong>No ${query.length ? 'matching ' : statusFilter ? LABELS[statusFilter].toLowerCase() + ' ' : ''}containers here</strong><a href="${y.add_url}">Add one</a></div>`);
