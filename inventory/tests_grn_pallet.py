@@ -23,7 +23,7 @@ class GRNPalletTests(TestCase):
         cls.supplier = Supplier.objects.create(name='Pacific Foods')
         cls.rice = Product.objects.create(sku='RICE', name='Rice 25kg', unit_price=10, supplier=cls.supplier)
         cls.flour = Product.objects.create(sku='FLOUR', name='Flour 10kg', unit_price=8, supplier=cls.supplier)
-        cls.shelf = ShelfLocation.objects.create(code='A1', letter='A', story=1)
+        cls.shelf, _ = ShelfLocation.objects.get_or_create(code='A1', defaults={'letter': 'A', 'story': 1})
 
     def setUp(self):
         self.client.force_login(_user('warehouse'))
