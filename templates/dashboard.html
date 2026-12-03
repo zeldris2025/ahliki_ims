@@ -217,7 +217,7 @@
           <tbody>
           {% for row in d.recent %}
           <tr>
-            <td>{% if d.links.pending %}<a href="{% url 'warehouse_dispatch_detail' row.pk %}"><strong>{{ row.invoice_number }}</strong></a>{% else %}<strong>{{ row.invoice_number }}</strong>{% endif %}</td>
+            <td>{% if d.links.pending %}<a href="{% url 'warehouse_dispatch_detail' row.pk %}"><strong>{{ row.invoice_number }}</strong></a>{% else %}<strong>{{ row.invoice_number }}</strong>{% endif %} {% if row.is_ls_draft %}<span class="badge badge-amber" title="Still a draft in LS Central — not posted yet, may change">Draft</span>{% endif %}</td>
             <td><span class="badge badge-gray">{{ row.site|default:"—" }}</span></td>
             <td>{{ row.customer_name|default:"Walk-in"|truncatechars:32 }}</td>
             <td>{% if row.ls_central %}<span class="badge badge-teal">LS Central</span>{% else %}<span class="badge badge-blue">Upload</span>{% endif %}</td>

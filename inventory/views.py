@@ -1678,7 +1678,7 @@ def invoice_media(request, path):
 
 @login_required
 def invoice_list(request):
-    invoices = visible_invoices(request.user).select_related('cashier').order_by('-created_at', '-pk')
+    invoices = visible_invoices(request.user).select_related('cashier', 'ls_central').order_by('-created_at', '-pk')
     return render(request, 'pos/invoice_list.html', {
         'invoices': Paginator(invoices, DISPATCH_PER_PAGE).get_page(request.GET.get('page')),
         'pager': {'param': 'page', 'query': _query(request, ('page',)).urlencode()},

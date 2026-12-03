@@ -6,7 +6,7 @@
 {% block content %}
 <div class="page-header">
   <div>
-    <h1>{{ invoice.invoice_number }}</h1>
+    <h1>{{ invoice.invoice_number }}{% if invoice.is_ls_draft %} <span class="badge badge-amber" style="vertical-align:middle">Draft</span>{% endif %}</h1>
     <p>{{ invoice.customer_name|default:"Walk-in" }} &mdash; {{ invoice.created_at|date:"d M Y H:i" }}</p>
   </div>
   <div style="display:flex;gap:8px">

@@ -23,9 +23,12 @@ from .models import LsCentralInvoice, LsCentralSync
 logger = logging.getLogger(__name__)
 
 # Payment never matters: paid, unpaid and any other posted invoice is imported. These are left out
-# because there is nothing to ship yet or any more. (Drafts also have their own number series, which
-# repeats the numbers of other, posted invoices.)
-NOT_FOR_DISPATCH = {'draft', 'in review', 'canceled', 'corrective'}
+# because there is nothing to ship yet or any more.
+NOT_FOR_DISPATCH = {'in review', 'canceled', 'corrective'}
+
+# Drafts are imported too, labelled Draft, so the warehouse can start on them. Until they are posted
+# they are refreshed on every sync (customer, total, lines) and removed if deleted in LS Central.
+DRAFT = 'draft'
 
 
 def _decimal(value, default='0'):
@@ -411,12 +414,20 @@ def _sync(user, days, client, force_pos):
         client = client or LsCentralClient.from_settings()
         matcher = ProductMatcher(client)
         docs = _fetch_invoices(client, timezone.localdate() - timedelta(days=days))
+        drafts, gone = _pending_drafts(client)
+        seen = {d.get('id') for d in docs}
+        docs += [d for d in drafts if d.get('id') not in seen]
         known = dict(LsCentralInvoice.objects.filter(ls_id__in=[d.get('id') for d in docs])
                      .values_list('ls_id', 'pk'))
         for doc in docs:
             if not doc.get('id') or str(doc.get('status', '')).lower() in NOT_FOR_DISPATCH:
                 continue
+            if doc['id'] not in known:
+                posted_draft = with_retry(_match_posted_draft, doc)
+                if posted_draft:
+                    known[doc['id']] = posted_draft
             if doc['id'] in known:
+                rematched += with_retry(_refresh_draft, known[doc['id']], doc, matcher)
                 run.updated += with_retry(_update_status, known[doc['id']], doc)
                 rematched += with_retry(_refresh_lines, known[doc['id']], doc, matcher)
                 continue
@@ -430,6 +441,7 @@ def _sync(user, days, client, force_pos):
             if not record.linked_existing:
                 run.imported += 1
                 run.unmatched_lines += len(record.unmatched_lines)
+        removed = sum(with_retry(_remove_deleted_draft, pk) for pk in gone)
         if hasattr(client, 'web_service'):      # store sales come from the ledgers
             from .pos import sync_pos
             try:
@@ -442,6 +454,9 @@ def _sync(user, days, client, force_pos):
                  + (f' ({from_stores} from the store tills)' if from_stores else '')]
         if run.updated:
             parts.append(f'{run.updated} marked paid')
+        if removed:
+            parts.append(f'{removed} draft{"s" if removed != 1 else ""} deleted in LS Central '
+                         'removed from Pending Dispatch')
         if matcher.created:
             parts.append(f'{len(matcher.created)} product{"s" if len(matcher.created) != 1 else ""} '
                          'added to the catalogue')
@@ -464,6 +479,86 @@ def _sync(user, days, client, force_pos):
     run.finished_at = timezone.now()
     with_retry(run.save)
     return run
+
+
+def _pending_drafts(client):
+    """Fresh copies of the drafts still waiting in Pending Dispatch, whatever their date, so edits
+    made in LS Central reach the pick list. A draft that has since been posted comes back as the
+    posted invoice. Returns (docs, gone): gone are the records LS Central no longer has at all."""
+    pending = list(LsCentralInvoice.objects.filter(
+        ls_status__iexact=DRAFT, linked_existing=False, invoice__dispatch_status='pending')
+        .values_list('pk', 'ls_id', 'ls_number'))
+    if not pending:
+        return [], []
+    drafts = {d.get('id'): d for d in client.sales_invoices_where("status eq 'Draft'")}
+    docs, gone = [], []
+    for pk, ls_id, number in pending:
+        doc = drafts.get(ls_id)
+        if not doc:     # posted (keeping its id, or under a new one) or deleted
+            found = client.sales_invoices_where(f"number eq '{str(number).replace(chr(39), chr(39) * 2)}'")
+            doc = next((d for d in found if d.get('id') == ls_id), None) or next(
+                (d for d in found if str(d.get('status', '')).lower() != DRAFT), None)
+        if doc:
+            docs.append(doc)
+        else:
+            gone.append(pk)
+    return docs, gone
+
+
+def _match_posted_draft(doc):
+    """When a draft is posted under a new id, point its record at the posted invoice, so it is
+    updated instead of imported twice. Returns the record's pk, or None."""
+    if str(doc.get('status', '')).lower() == DRAFT:
+        return None
+    record = LsCentralInvoice.objects.filter(ls_number=str(doc.get('number') or '').strip(),
+                                             ls_status__iexact=DRAFT).first()
+    if not record:
+        return None
+    record.ls_id = doc['id']
+    record.save(update_fields=['ls_id'])
+    return record.pk
+
+
+LINE_FIELDS = ('line_type', 'item_no', 'description', 'quantity', 'unit', 'unit_price', 'discount_percent', 'amount')
+
+
+def _refresh_draft(record_pk, doc, matcher):
+    """While an imported invoice is a draft and still pending, keep it in step with LS Central:
+    customer, totals, and the pick list when the lines change. Returns 1 if the pick list changed."""
+    record = LsCentralInvoice.objects.select_related('invoice').get(pk=record_pk)
+    invoice = record.invoice
+    if record.ls_status.lower() != DRAFT or record.linked_existing or invoice.dispatch_status != 'pending':
+        return 0
+    header = {
+        'customer_name': str(doc.get('customerName') or '')[:200],
+        'account_number': str(doc.get('customerNumber') or '')[:100],
+        'total_amount': _decimal(doc.get('totalAmountIncludingTax')),
+        'tax_amount': _decimal(doc.get('totalTaxAmount')),
+        'due_date': _date(doc.get('dueDate')),
+    }
+    changed = [name for name, value in header.items() if getattr(invoice, name) != value]
+    if changed:
+        for name in changed:
+            setattr(invoice, name, header[name])
+        invoice.save(update_fields=changed)
+    invoice_date = _date(doc.get('invoiceDate'))
+    if record.invoice_date != invoice_date:
+        record.invoice_date = invoice_date
+        record.save(update_fields=['invoice_date'])
+    rows = _line_rows(doc)
+    if [[r.get(k) for k in LINE_FIELDS] for r in record.lines or []] == [[r[k] for k in LINE_FIELDS] for r in rows]:
+        return 0
+    return _rebuild(record, rows, matcher)
+
+
+def _remove_deleted_draft(record_pk):
+    """A draft deleted in LS Central before it was dispatched: there is nothing to ship."""
+    record = LsCentralInvoice.objects.select_related('invoice').filter(pk=record_pk).first()
+    if not record or record.invoice.dispatch_status != 'pending':
+        return 0
+    logger.info('LS Central draft %s was deleted there; removing it from Pending Dispatch', record.ls_number)
+    record.invoice.delete()     # its items, comments and this record go with it
+    return 1
 
 
 def _update_status(record_pk, doc):

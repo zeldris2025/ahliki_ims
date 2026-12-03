@@ -13,7 +13,7 @@
       <tbody>
       {% for inv in invoices %}
       <tr>
-        <td><a href="{% url 'invoice_detail' inv.pk %}"><strong>{{ inv.invoice_number }}</strong></a>{% if inv.site %} <span class="badge badge-gray">{{ inv.site }}</span>{% endif %}</td>
+        <td><a href="{% url 'invoice_detail' inv.pk %}"><strong>{{ inv.invoice_number }}</strong></a>{% if inv.site %} <span class="badge badge-gray">{{ inv.site }}</span>{% endif %} {% if inv.is_ls_draft %}<span class="badge badge-amber" title="Still a draft in LS Central — not posted yet, may change">Draft</span>{% endif %}</td>
         <td>{{ inv.customer_name|default:"Walk-in" }}</td>
         <td><strong>SAT${{ inv.total_amount }}</strong></td>
         <td>SAT${{ inv.tax_amount }}</td>

@@ -44,6 +44,10 @@ class FakeClient:
     def sales_invoices_after(self, number):
         return [d for d in self.docs if d['number'] > number]     # compared as text, like LS Central
 
+    def sales_invoices_where(self, where):
+        field, value = where.split(' eq ')     # the two filters the sync uses: status, number
+        return [d for d in self.docs if str(d[field]) == value.strip("'")]
+
     def item(self, item_id):
         self.item_calls.append(item_id)
         if item_id not in self.items:
@@ -81,9 +85,51 @@ class SyncTests(TestCase):
         self.assertEqual(run.updated, 1)
         self.assertEqual(Invoice.objects.get().status, 'paid')
 
-    def test_drafts_are_skipped_by_default(self):
+    def test_drafts_are_imported_and_labelled(self):
+        run = sync_invoices(client=FakeClient([ls_invoice(status='Draft')]))
+        self.assertEqual(run.imported, 1)
+        inv = Invoice.objects.get()
+        self.assertTrue(inv.is_ls_draft)
+        self.assertEqual(inv.dispatch_status, 'pending')
+        self.assertEqual(inv.items.get().quantity, 4)
+
+    def test_draft_edits_in_ls_central_reach_the_pick_list(self):
         sync_invoices(client=FakeClient([ls_invoice(status='Draft')]))
-        self.assertFalse(Invoice.objects.exists())
+        edited = ls_invoice(status='Draft', invoiceDate='2020-01-31', customerName='Apia Mini Mart Ltd',
+                            totalAmountIncludingTax=115.0, totalTaxAmount=15.0, lines=[
+            {'lineType': 'Item', 'lineObjectNumber': 'RICE10', 'description': 'Rice 10kg',
+             'quantity': 2, 'unitPrice': 50.0, 'discountPercent': 0, 'unitOfMeasureCode': 'BAG'}])
+        sync_invoices(client=FakeClient([edited]))      # found as a pending draft, whatever its date
+        inv = Invoice.objects.get()
+        self.assertEqual(inv.items.get().quantity, 2)
+        self.assertEqual((inv.customer_name, inv.total_amount), ('Apia Mini Mart Ltd', Decimal('115')))
+
+    def test_posted_draft_loses_its_label_without_duplicating(self):
+        sync_invoices(client=FakeClient([ls_invoice(status='Draft')]))
+        sync_invoices(client=FakeClient([ls_invoice(status='Open')]))
+        inv = Invoice.objects.get()
+        self.assertFalse(inv.is_ls_draft)
+        # Posted under a new id: the same invoice is updated, not imported again.
+        sync_invoices(client=FakeClient([ls_invoice(number='SI-2002', status='Draft')]))
+        run = sync_invoices(client=FakeClient([ls_invoice(number='SI-2002', status='Paid', id='posted-2002')]))
+        self.assertEqual(run.imported, 0)
+        posted = Invoice.objects.get(invoice_number='SI-2002')
+        self.assertFalse(posted.is_ls_draft)
+        self.assertEqual((posted.ls_central.ls_id, posted.status), ('posted-2002', 'paid'))
+
+    def test_draft_deleted_in_ls_central_leaves_pending_dispatch(self):
+        sync_invoices(client=FakeClient([ls_invoice(status='Draft'), ls_invoice(number='SI-1002')]))
+        run = sync_invoices(client=FakeClient([ls_invoice(number='SI-1002')]))
+        self.assertEqual(list(Invoice.objects.values_list('invoice_number', flat=True)), ['SI-1002'])
+        self.assertIn('1 draft deleted in LS Central', run.message)
+
+    def test_draft_label_shows_on_dispatch_pages(self):
+        sync_invoices(client=FakeClient([ls_invoice(status='Draft')]))
+        user = User.objects.create_superuser('boss', password='x')
+        self.client.force_login(user)
+        inv = Invoice.objects.get()
+        self.assertContains(self.client.get(reverse('warehouse_dispatch_list') + '?when=all'), '>Draft</span>')
+        self.assertContains(self.client.get(reverse('warehouse_dispatch_detail', args=[inv.pk])), 'Draft in LS Central')
 
     def test_missing_and_fractional_lines_are_noted(self):
         lines = [
@@ -191,7 +237,7 @@ class SyncTests(TestCase):
                 enumerate(['Open', 'Paid', ' ', 'Draft', 'In Review', 'Canceled', 'Corrective'])]
         sync_invoices(client=FakeClient(docs))
         self.assertEqual(set(Invoice.objects.values_list('invoice_number', flat=True)),
-                         {'100000', '100001', '100002'})
+                         {'100000', '100001', '100002', '100003'})     # drafts too
 
     def test_backdated_invoice_with_a_new_number_is_imported(self):
         current = ls_invoice(number='106230')

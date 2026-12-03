@@ -7,7 +7,7 @@
 
 <div class="page-header">
   <div>
-    <h1>{{ invoice.invoice_number }}</h1>
+    <h1>{{ invoice.invoice_number }}{% if invoice.is_ls_draft %} <span class="badge badge-amber" style="vertical-align:middle">Draft</span>{% endif %}</h1>
     <p>{{ invoice.customer_name|default:"Walk-in" }} &mdash; {{ invoice.created_at|date:"d M Y H:i" }}</p>
   </div>
   <div style="display:flex;gap:8px">
@@ -20,6 +20,12 @@
 </div>
 
 <!-- Status banner -->
+{% if invoice.is_ls_draft and invoice.dispatch_status != 'dispatched' %}
+<div style="background:#fff7ed;border:1px solid #fdba74;border-radius:10px;padding:14px 20px;margin-bottom:12px;display:flex;align-items:center;gap:14px">
+  <span style="font-size:22px">📝</span>
+  <div><strong>Draft in LS Central</strong> — this invoice has not been posted yet, so items or quantities may still change. It updates here automatically until it is posted.</div>
+</div>
+{% endif %}
 {% if invoice.dispatch_status == 'dispatched' %}
 <div style="background:#d1fae5;border:1px solid #6ee7b7;border-radius:10px;padding:16px 20px;margin-bottom:24px;display:flex;align-items:center;gap:14px">
   <span style="font-size:26px">✅</span>

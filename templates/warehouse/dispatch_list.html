@@ -128,7 +128,7 @@
         <tbody id="pendingBody">
         {% for inv in pending_page %}
         <tr>
-          <td><strong>{{ inv.invoice_number }}</strong>{% if inv.site %} <span class="badge badge-gray">{{ inv.site }}</span>{% endif %}</td>
+          <td><strong>{{ inv.invoice_number }}</strong>{% if inv.site %} <span class="badge badge-gray">{{ inv.site }}</span>{% endif %} {% if inv.is_ls_draft %}<span class="badge badge-amber" title="Still a draft in LS Central — not posted yet, may change">Draft</span>{% endif %}</td>
           <td>{{ inv.customer_name|default:"Walk-in" }}</td>
           <td>{{ inv.account_number|default:"—" }}</td>
           <td>{{ inv.item_count }} item{{ inv.item_count|pluralize }}</td>
@@ -217,7 +217,7 @@
         {% for inv in log_page %}
         <tr>
           <td style="white-space:nowrap">{{ inv.dispatched_at|date:"d M Y H:i"|default:"—" }}</td>
-          <td><strong>{{ inv.invoice_number }}</strong>{% if inv.site %} <span class="badge badge-gray">{{ inv.site }}</span>{% endif %}</td>
+          <td><strong>{{ inv.invoice_number }}</strong>{% if inv.site %} <span class="badge badge-gray">{{ inv.site }}</span>{% endif %} {% if inv.is_ls_draft %}<span class="badge badge-amber" title="Still a draft in LS Central — not posted yet, may change">Draft</span>{% endif %}</td>
           <td>{{ inv.customer_name|default:"Walk-in" }}</td>
           <td><strong>SAT${{ inv.total_amount }}</strong></td>
           <td>{% if inv.dispatched_by %}{{ inv.dispatched_by|staff_name }}{% else %}—{% endif %}</td>

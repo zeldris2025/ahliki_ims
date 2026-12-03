@@ -344,6 +344,15 @@ class Invoice(models.Model):
     def __str__(self):
         return self.invoice_number
 
+    @property
+    def is_ls_draft(self):
+        """Imported from LS Central while still a draft there (not posted yet, may still change)."""
+        from django.core.exceptions import ObjectDoesNotExist
+        try:
+            return self.ls_central.ls_status.lower() == 'draft'
+        except ObjectDoesNotExist:
+            return False
+
     def calculate_total(self):
         subtotal = sum(item.line_total for item in self.items.all())
         self.tax_amount = round(subtotal * Decimal('0.15'), 2)

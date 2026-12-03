@@ -186,6 +186,13 @@ class LsCentralClient:
             '$expand': 'salesInvoiceLines',
         })
 
+    def sales_invoices_where(self, where):
+        """Sales invoices matching an OData filter, each with its lines."""
+        return self.get_all(f'companies({self.company_id()})/salesInvoices', {
+            '$filter': where,
+            '$expand': 'salesInvoiceLines',
+        })
+
     def sales_invoices_after(self, number):
         """Sales invoices numbered after `number`, whatever their date, each with its lines."""
         quoted = str(number).replace("'", "''")
