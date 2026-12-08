@@ -116,8 +116,8 @@
 
     <section class="cms-panel">
       <div class="cms-panel-body cms-sub" style="line-height:1.7">
-        Added {{ container.created_at|date:'d M Y H:i' }}{% if container.created_by %} by {{ container.created_by|staff_name }}{% endif %}<br>
-        Last updated {{ container.updated_at|date:'d M Y H:i' }}
+        Added {{ container.created_at|date:'d M Y g:i A' }}{% if container.created_by %} by {{ container.created_by|staff_name }}{% endif %}<br>
+        Last updated {{ container.updated_at|date:'d M Y g:i A' }}
         <form method="post" action="{% url 'cms_container_delete' container.pk %}" style="margin-top:10px"
               onsubmit="return confirm('Delete {{ container.code|escapejs }}? This also deletes its return history.')">
           {% csrf_token %}

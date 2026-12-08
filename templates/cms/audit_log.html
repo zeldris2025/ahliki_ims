@@ -41,7 +41,7 @@
       <tbody>
       {% for e in page.object_list %}
         <tr>
-          <td style="white-space:nowrap">{{ e.created_at|date:'d M Y' }}<div class="cms-sub">{{ e.created_at|date:'H:i:s' }}</div></td>
+          <td style="white-space:nowrap">{{ e.created_at|date:'d M Y' }}<div class="cms-sub">{{ e.created_at|date:'g:i:s A' }}</div></td>
           <td>{{ e.full_name|default:e.username|default:'System' }}{% if e.full_name and e.username %}<div class="cms-sub">{{ e.username }}</div>{% endif %}</td>
           <td><span class="cms-audit-action a-{{ e.action }}">{{ e.get_action_display }}</span></td>
           <td>{% if e.link %}<a class="cms-code" href="{{ e.link }}">{{ e.object_label }}</a>{% else %}<span class="cms-code">{{ e.object_label|default:'—' }}</span>{% endif %}</td>

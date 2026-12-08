@@ -23,7 +23,7 @@
           {% else %}<span class="badge badge-red">Expired</span>{% endif %}
         </td>
         <td>{{ q.valid_until|default:"—" }}</td>
-        <td style="font-size:12px">{{ q.created_at|date:"d M Y H:i" }}</td>
+        <td style="font-size:12px">{{ q.created_at|date:"d M Y g:i A" }}</td>
         <td style="display:flex;gap:6px">
           <a href="{% url 'quote_detail' q.pk %}" class="btn btn-sm btn-secondary">View</a>
           {% if q.status != 'converted' %}

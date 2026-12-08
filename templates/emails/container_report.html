@@ -7,7 +7,7 @@
 <tr><td style="padding:20px 24px;background:#1e3a5f;border-radius:8px 8px 0 0;color:#ffffff;">
   <div style="font-size:12px;letter-spacing:1px;text-transform:uppercase;opacity:.8;">Ah Liki IMS</div>
   <div style="font-size:22px;font-weight:600;margin-top:4px;">Daily container report</div>
-  <div style="font-size:13px;opacity:.85;margin-top:4px;">{{ today|date:"l j F Y" }} · as at {{ now|time:"H:i" }} Apia time</div>
+  <div style="font-size:13px;opacity:.85;margin-top:4px;">{{ today|date:"l j F Y" }} · as at {{ now|time:"g:i A" }} Apia time</div>
 </td></tr>
 
 {# ── Summary tiles ── #}
@@ -79,7 +79,7 @@
   {% endif %}
   {% if activity.warehouse %}
   <div style="font-size:13px;margin-bottom:6px;"><b>Warehouse:</b>
-    {% for m in activity.warehouse %}{{ m.container }} {{ m.what|lower }} {{ m.when|time:"H:i" }}{% if not forloop.last %}, {% endif %}{% endfor %}</div>
+    {% for m in activity.warehouse %}{{ m.container }} {{ m.what|lower }} {{ m.when|time:"g:i A" }}{% if not forloop.last %}, {% endif %}{% endfor %}</div>
   {% endif %}
   {% if activity.damage %}
   <div style="font-size:13px;margin-bottom:6px;color:#b91c1c;"><b>Damage reported ({{ activity.damage|length }}):</b></div>

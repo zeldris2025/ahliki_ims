@@ -222,7 +222,7 @@
             <td>{{ row.customer_name|default:"Walk-in"|truncatechars:32 }}</td>
             <td>{% if row.ls_central %}<span class="badge badge-teal">LS Central</span>{% else %}<span class="badge badge-blue">Upload</span>{% endif %}</td>
             <td class="num">SAT${{ row.total_amount|num:2 }}</td>
-            <td class="muted">{{ row.created_at|date:"j M H:i" }}</td>
+            <td class="muted">{{ row.created_at|date:"j M g:i A" }}</td>
           </tr>
           {% empty %}<tr><td colspan="6" class="empty">{% icon 'check' %} Nothing waiting for dispatch.</td></tr>{% endfor %}
           </tbody>

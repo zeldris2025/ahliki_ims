@@ -79,8 +79,8 @@
     </div>
     <div class="ticket-meta">
       <strong>{{ invoice.invoice_number }}</strong>
-      {{ invoice.created_at|date:"d M Y H:i" }}<br>
-      Generated: {{ generated_at|date:"d M Y H:i" }}<br>
+      {{ invoice.created_at|date:"d M Y g:i A" }}<br>
+      Generated: {{ generated_at|date:"d M Y g:i A" }}<br>
       By: {{ generated_by|staff_name }}
     </div>
   </div>

@@ -1,4 +1,4 @@
-{% autoescape off %}Ah Liki IMS: daily container report, {{ today|date:"l j F Y" }} (as at {{ now|time:"H:i" }} Apia time)
+{% autoescape off %}Ah Liki IMS: daily container report, {{ today|date:"l j F Y" }} (as at {{ now|time:"g:i A" }} Apia time)
 
 In yards: {{ stats.active }} (full {{ stats.full }}, storage {{ stats.storage }}, empty {{ stats.empty }}), at wharf: {{ stats.wharf }}
 Overdue returns: {{ stats.overdue }}   Due in {{ due_soon_days }} days: {{ stats.due_soon }}   Warehouse not closed: {{ stats.warehouse_open }}

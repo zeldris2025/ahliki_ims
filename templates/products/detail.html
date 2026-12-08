@@ -91,7 +91,7 @@
       <tbody>
       {% for m in movements %}
       <tr>
-        <td class="time">{{ m.timestamp|date:"d M Y H:i" }}</td>
+        <td class="time">{{ m.timestamp|date:"d M Y g:i A" }}</td>
         <td><span class="mv mv-{{ m.movement_type }}">{{ m.get_movement_type_display }}</span></td>
         <td class="qty {% if m.quantity > 0 %}qty-pos{% elif m.quantity < 0 %}qty-neg{% endif %}">{% if m.quantity > 0 %}+{% endif %}{{ m.quantity|num }}</td>
         <td>{{ m.reference|default:"—" }}</td>

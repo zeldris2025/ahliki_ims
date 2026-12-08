@@ -7,7 +7,7 @@
 <div class="page-header">
   <div>
     <h1>{{ invoice.invoice_number }}{% if invoice.is_ls_draft %} <span class="badge badge-amber" style="vertical-align:middle">Draft</span>{% endif %}</h1>
-    <p>{{ invoice.customer_name|default:"Walk-in" }} &mdash; {{ invoice.created_at|date:"d M Y H:i" }}</p>
+    <p>{{ invoice.customer_name|default:"Walk-in" }} &mdash; {{ invoice.created_at|date:"d M Y g:i A" }}</p>
   </div>
   <div style="display:flex;gap:8px">
     {% if invoice.invoice_file %}
@@ -104,7 +104,7 @@
         </td></tr>
         {% if invoice.dispatch_status == 'dispatched' %}
         <tr><td style="color:var(--gray-500);padding:6px 0;font-size:13px">Dispatched by</td><td>{% if invoice.dispatched_by %}{{ invoice.dispatched_by|staff_name }}{% else %}—{% endif %}</td></tr>
-        <tr><td style="color:var(--gray-500);padding:6px 0;font-size:13px">Dispatched at</td><td>{{ invoice.dispatched_at|date:"d M Y H:i" }}</td></tr>
+        <tr><td style="color:var(--gray-500);padding:6px 0;font-size:13px">Dispatched at</td><td>{{ invoice.dispatched_at|date:"d M Y g:i A" }}</td></tr>
         {% if invoice.truck_plate %}
         <tr><td style="color:var(--gray-500);padding:6px 0;font-size:13px">Truck Plate</td><td>
           <span style="font-family:monospace;font-weight:700;background:#f3f4f6;padding:2px 8px;border-radius:4px;letter-spacing:1px">{{ invoice.truck_plate }}</span>

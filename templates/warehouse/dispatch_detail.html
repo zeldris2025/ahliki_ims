@@ -72,6 +72,13 @@
         <span id="checkCount" style="font-size:13px;color:var(--gray-500)">0 of {{ item_data|length }} checked</span>
         {% endif %}
       </div>
+      {% if item_data|length > 5 %}
+      <div class="dispatch-search">
+        <input type="search" id="itemSearch" placeholder="Search items by name or SKU…" autocomplete="off"
+          aria-label="Search items" oninput="filterItems()" onkeydown="if (event.key === 'Escape') { this.value = ''; filterItems(); }">
+        <span id="searchCount"></span>
+      </div>
+      {% endif %}
       {% if allow_no_stock and invoice.dispatch_status != 'dispatched' %}
       <div style="padding:8px 20px;background:#eff6ff;border-bottom:1px solid #bfdbfe;font-size:12px;color:#1e40af">
         Testing mode: items with no stock can still be ticked off and dispatched (stock will go negative).
@@ -97,7 +104,7 @@
           </thead>
           <tbody>
           {% for row in item_data %}
-          <tr style="{% if not row.sufficient and row.current_stock == 0 %}background:#fff5f5{% elif not row.sufficient %}background:#fffbeb{% endif %}">
+          <tr class="item-row" data-item="{{ row.item.pk }}" data-search="{{ row.item.product.name|lower }} {{ row.item.product.sku|lower }}" style="{% if not row.sufficient and row.current_stock == 0 %}background:#fff5f5{% elif not row.sufficient %}background:#fffbeb{% endif %}">
             {% if invoice.dispatch_status != 'dispatched' %}
             <td style="text-align:center">
               <input type="checkbox" name="checked_items" value="{{ row.item.pk }}" id="chk-{{ row.item.pk }}" class="item-check"
@@ -144,6 +151,7 @@
           </tr>
           {% endif %}{% endif %}
           {% endfor %}
+          <tr id="noMatch" style="display:none"><td colspan="7" style="text-align:center;color:var(--gray-400);padding:20px">No items match your search.</td></tr>
           </tbody>
         </table>
       </div>
@@ -291,6 +299,31 @@ function updateState() {
 }
 function onQtyInput(el) { updateState(); }
 updateState();
+</script>
+{% endif %}
+{% if item_data|length > 5 %}
+<style>
+  .dispatch-search { display:flex; align-items:center; gap:10px; padding:10px 20px; border-bottom:1px solid var(--gray-200); }
+  .dispatch-search input { flex:1; padding:8px 12px; border:1px solid var(--gray-200); border-radius:8px; font-size:14px; }
+  .dispatch-search span { font-size:12px; color:var(--gray-500); white-space:nowrap; }
+  tr.filtered-out { display:none !important; }
+</style>
+<script>
+// Hides checklist rows that do not match; hidden rows are still submitted with the form.
+function filterItems() {
+  const words = document.getElementById('itemSearch').value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const rows = document.querySelectorAll('tr.item-row');
+  let shown = 0;
+  rows.forEach(row => {
+    const match = words.every(w => row.dataset.search.includes(w));
+    row.classList.toggle('filtered-out', !match);
+    const reason = document.getElementById('reason-row-' + row.dataset.item);
+    if (reason) reason.classList.toggle('filtered-out', !match);
+    if (match) shown++;
+  });
+  document.getElementById('noMatch').style.display = shown ? 'none' : '';
+  document.getElementById('searchCount').textContent = words.length ? `Showing ${shown} of ${rows.length}` : '';
+}
 </script>
 {% endif %}
 

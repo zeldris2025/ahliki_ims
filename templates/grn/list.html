@@ -17,7 +17,7 @@
         <td><a href="{% url 'grn_detail' g.pk %}"><strong>{{ g.grn_number }}</strong></a></td>
         <td>{{ g.supplier.name }}</td>
         <td>{{ g.received_by|staff_name }}</td>
-        <td>{{ g.received_at|date:"d M Y H:i" }}</td>
+        <td>{{ g.received_at|date:"d M Y g:i A" }}</td>
         <td>{% if g.has_discrepancy %}<span class="badge badge-red">⚠ Discrepancy</span>{% else %}<span class="badge badge-green">OK</span>{% endif %}</td>
         <td><a href="{% url 'grn_detail' g.pk %}" class="btn btn-sm btn-secondary">View</a></td>
       </tr>

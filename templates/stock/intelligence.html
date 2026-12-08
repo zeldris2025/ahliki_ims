@@ -116,7 +116,7 @@
           <tbody>
           {% for m in recent_adjustments %}
           <tr>
-            <td class="time">{{ m.timestamp|date:"j M H:i" }}</td>
+            <td class="time">{{ m.timestamp|date:"j M g:i A" }}</td>
             <td><a href="{% url 'product_detail' m.product.pk %}">{{ m.product.name }}</a></td>
             <td class="qty {% if m.quantity > 0 %}qty-pos{% else %}qty-neg{% endif %}">{% if m.quantity > 0 %}+{% endif %}{{ m.quantity|num }}</td>
             <td class="muted">{{ m.notes|default:m.reference|default:"—"|truncatechars:70 }}</td>

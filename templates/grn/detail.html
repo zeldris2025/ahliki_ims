@@ -10,7 +10,7 @@
     <div id="grn-qr" style="background:#fff;padding:6px;border:1px solid var(--gray-200);border-radius:8px;flex-shrink:0"></div>
     <div>
       <h1>{{ grn.grn_number }}</h1>
-      <p>{{ grn.supplier.name }} &mdash; {{ grn.received_at|date:"d M Y H:i" }}</p>
+      <p>{{ grn.supplier.name }} &mdash; {{ grn.received_at|date:"d M Y g:i A" }}</p>
     </div>
   </div>
   <div style="display:flex;gap:8px">

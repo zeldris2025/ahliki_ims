@@ -781,7 +781,7 @@ def audit_log(request):
         writer = csv.writer(response)
         writer.writerow(['When', 'User', 'Name', 'Action', 'Record', 'Summary', 'Changes', 'Source', 'IP address'])
         for e in qs:
-            writer.writerow([timezone.localtime(e.created_at).strftime('%d/%m/%Y %H:%M:%S'), e.username, e.full_name,
+            writer.writerow([timezone.localtime(e.created_at).strftime('%d/%m/%Y %I:%M:%S %p'), e.username, e.full_name,
                              e.get_action_display(), e.object_label, e.summary,
                              '; '.join(f'{k}: {b or "—"} → {a or "—"}' for k, (b, a) in e.changes.items()),
                              e.source, e.ip_address or ''])

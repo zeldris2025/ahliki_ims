@@ -144,7 +144,7 @@
           <td style="font-size:12px">{{ loc.pallet.contents_label }}</td>
           <td><span class="badge badge-blue" style="font-weight:700">{{ loc.shelf.code }}</span></td>
           <td style="font-size:12px">{{ loc.assigned_by|staff_name }}</td>
-          <td style="font-size:12px">{{ loc.assigned_at|date:"d M H:i" }}</td>
+          <td style="font-size:12px">{{ loc.assigned_at|date:"d M g:i A" }}</td>
         </tr>
         {% empty %}
         <tr><td colspan="5" style="text-align:center;color:var(--gray-500);padding:20px">No check-ins yet.</td></tr>

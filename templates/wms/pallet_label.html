@@ -112,7 +112,7 @@
     {% endif %}
     {% if pallet.grn %}
     <div class="label-field"><span class="lf-key">Supplier:</span><span>{{ pallet.grn.supplier.name }}</span></div>
-    <div class="label-field"><span class="lf-key">Received:</span><span>{{ pallet.grn.received_at|date:"d M Y H:i" }}</span></div>
+    <div class="label-field"><span class="lf-key">Received:</span><span>{{ pallet.grn.received_at|date:"d M Y g:i A" }}</span></div>
     {% endif %}
   </div>
 
@@ -132,7 +132,7 @@
   {% if pallet.grn.notes %}<div class="label-notes">{{ pallet.grn.notes }}</div>{% endif %}
 
   <div class="label-footer">
-    {% if pallet.is_mixed %}Mixed pallet · {{ pallet.lines|length }} products · {% endif %}Created {{ pallet.created_at|date:"d M Y H:i" }}
+    {% if pallet.is_mixed %}Mixed pallet · {{ pallet.lines|length }} products · {% endif %}Created {{ pallet.created_at|date:"d M Y g:i A" }}
   </div>
 </div>
 

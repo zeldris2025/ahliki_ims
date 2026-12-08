@@ -884,7 +884,7 @@ def export_sales_csv(request):
     writer = csv.writer(response)
     writer.writerow(['Sale No.', 'Date', 'Cashier', 'Customer', 'Payment', 'Total (SAT$)'])
     for s in Sale.objects.select_related('cashier').order_by('-created_at'):
-        writer.writerow([s.sale_number, s.created_at.strftime('%d/%m/%Y %H:%M'),
+        writer.writerow([s.sale_number, s.created_at.strftime('%d/%m/%Y %I:%M %p'),
                          s.cashier.get_full_name() or s.cashier.username if s.cashier else '',
                          s.customer_name, s.payment_method, s.total_amount])
     return response

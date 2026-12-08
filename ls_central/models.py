@@ -48,7 +48,7 @@ class LsCentralSync(models.Model):
         verbose_name = 'LS Central sync'
 
     def __str__(self):
-        return f'{self.started_at:%Y-%m-%d %H:%M} — {"ok" if self.ok else "failed"}'
+        return f'{self.started_at:%Y-%m-%d %I:%M %p} — {"ok" if self.ok else "failed"}'
 
     @property
     def is_recent(self):

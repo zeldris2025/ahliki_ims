@@ -95,7 +95,7 @@
       <span class="wms-recent-icon">📥</span>
       <div class="wms-recent-main">
         <strong>{{ g.grn_number }}</strong>
-        <span class="wms-recent-meta">{{ g.supplier.name }} · {{ g.received_at|date:"d M H:i" }}</span>
+        <span class="wms-recent-meta">{{ g.supplier.name }} · {{ g.received_at|date:"d M g:i A" }}</span>
       </div>
     </a>
     {% empty %}
@@ -109,7 +109,7 @@
       <span class="wms-recent-icon">📍</span>
       <div class="wms-recent-main">
         <strong>{{ loc.pallet.lot_number }}</strong>
-        <span class="wms-recent-meta">{{ loc.pallet.contents_label|truncatechars:22 }} → <b>{{ loc.shelf.code }}</b> · {{ loc.assigned_at|date:"d M H:i" }}</span>
+        <span class="wms-recent-meta">{{ loc.pallet.contents_label|truncatechars:22 }} → <b>{{ loc.shelf.code }}</b> · {{ loc.assigned_at|date:"d M g:i A" }}</span>
       </div>
     </div>
     {% empty %}

@@ -4,7 +4,7 @@
 {% block topbar_title %}Sale Detail{% endblock %}
 {% block content %}
 <div class="page-header">
-  <div><h1>{{ sale.sale_number }}</h1><p>{{ sale.created_at|date:"d M Y H:i" }} &mdash; {{ sale.cashier.username }}</p></div>
+  <div><h1>{{ sale.sale_number }}</h1><p>{{ sale.created_at|date:"d M Y g:i A" }} &mdash; {{ sale.cashier.username }}</p></div>
   <a href="{% url 'sale_list' %}" class="btn btn-secondary">← Back</a>
 </div>
 <div class="grid-main-side" style="gap:16px">
@@ -38,7 +38,7 @@
         <tr><td style="color:var(--gray-500);padding:6px 0">Account #</td><td>{{ sale.account_number|default:"—" }}</td></tr>
         <tr><td style="color:var(--gray-500);padding:6px 0">Payment</td><td><span class="badge badge-blue">{{ sale.get_payment_method_display }}</span></td></tr>
         <tr><td style="color:var(--gray-500);padding:6px 0">Cashier</td><td>{{ sale.cashier|staff_name }}</td></tr>
-        <tr><td style="color:var(--gray-500);padding:6px 0">Date/Time</td><td>{{ sale.created_at|date:"d M Y H:i" }}</td></tr>
+        <tr><td style="color:var(--gray-500);padding:6px 0">Date/Time</td><td>{{ sale.created_at|date:"d M Y g:i A" }}</td></tr>
       </table>
     </div>
   </div>

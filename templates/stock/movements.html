@@ -41,7 +41,7 @@
       {% for m in movements %}
       {% ifchanged m.timestamp|date:"Ymd" %}<tr class="tl-day"><td colspan="8">{% icon 'calendar' %} {{ m.timestamp|date:"l j F Y" }}</td></tr>{% endifchanged %}
       <tr>
-        <td class="time">{{ m.timestamp|date:"H:i" }}</td>
+        <td class="time">{{ m.timestamp|date:"g:i A" }}</td>
         <td><a href="{% url 'product_detail' m.product.pk %}">{{ m.product.name }}</a><span class="sub-line sku">{{ m.product.sku }}</span></td>
         <td><span class="mv mv-{{ m.movement_type }}">{{ m.get_movement_type_display }}</span></td>
         <td class="qty {% if m.quantity > 0 %}qty-pos{% elif m.quantity < 0 %}qty-neg{% endif %}">{% if m.quantity > 0 %}+{% endif %}{{ m.quantity|num }} <small>{{ m.product.unit }}</small></td>

@@ -111,7 +111,7 @@
             <td style="font-size:12px">{% if c.grn %}<a href="{% url 'grn_detail' c.grn.pk %}">{{ c.grn.grn_number }}</a>{% else %}—{% endif %}</td>
             <td>{{ c.palletized_quantity }} / {{ c.total_quantity }}</td>
             <td>{% include 'containers/_status_badge.html' with container=c %}</td>
-            <td style="font-size:12px">{{ c.opened_at|date:"d M Y H:i" }}</td>
+            <td style="font-size:12px">{{ c.opened_at|date:"d M Y g:i A" }}</td>
             <td><a href="{% url 'container_detail' c.pk %}" class="btn btn-primary btn-sm">
               {% if c.status == 'palletized' %}Close →{% else %}Palletize / Close →{% endif %}</a></td>
           </tr>
@@ -142,7 +142,7 @@
             <td>{{ c.units_total }}</td>
             <td>{% if c.units_left %}<span class="badge badge-amber">📦 {{ c.units_left }} left</span>{% else %}<span class="badge badge-green">Empty</span>{% endif %}</td>
             <td style="font-size:12px">{{ c.comments.count }}</td>
-            <td style="font-size:12px">{{ c.closed_at|date:"d M Y H:i" }}</td>
+            <td style="font-size:12px">{{ c.closed_at|date:"d M Y g:i A" }}</td>
             <td style="font-size:12px">{{ c.closed_by|staff_name|default:"—" }}</td>
             <td><a href="{% url 'container_detail' c.pk %}" class="btn {% if c.units_left %}btn-primary{% else %}btn-secondary{% endif %} btn-sm">
               {% if c.units_left %}Re-open →{% else %}View{% endif %}</a></td>
