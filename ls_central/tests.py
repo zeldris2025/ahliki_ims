@@ -250,6 +250,20 @@ class SyncTests(TestCase):
         self.assertEqual(run.imported, 1)
         self.assertTrue(Invoice.objects.filter(invoice_number='106231').exists())
 
+    @override_settings(LS_CENTRAL_IMPORT_BATCH=2)
+    def test_newest_invoices_come_first_and_the_rest_follow(self):
+        sync_invoices(client=FakeClient([ls_invoice(number='106000')]))
+        docs = [ls_invoice(number=str(n), invoiceDate='2020-01-31') for n in range(106001, 106006)]
+        run = sync_invoices(client=FakeClient(docs))
+        self.assertEqual(run.imported, 2)
+        self.assertIn('3 older invoices waiting', run.message)
+        self.assertEqual(set(Invoice.objects.values_list('invoice_number', flat=True)),
+                         {'106000', '106005', '106004'})
+        sync_invoices(client=FakeClient(docs))     # backdated, so only the resume point finds them
+        run = sync_invoices(client=FakeClient(docs))
+        self.assertEqual(Invoice.objects.count(), 6)
+        self.assertEqual(run.resume_after, '')
+
     def test_first_sync_does_not_import_history(self):
         sync_invoices(client=FakeClient([ls_invoice(number='106100', invoiceDate='2020-01-31')]))
         self.assertFalse(Invoice.objects.exists())
@@ -516,6 +530,12 @@ class PosTests(TestCase):
                          ('AL1', 'case24', 2, Decimal('45')))
         unpaid = Invoice.objects.get(invoice_number='SAV-SAV01-200')
         self.assertEqual((unpaid.status, unpaid.payment_method), ('unpaid', 'credit'))
+
+    def test_limit_imports_the_latest_sales_first(self):
+        from .pos import save_invoices
+        self.assertEqual(save_invoices(self.docs(), limit=1), 1)
+        self.assertEqual(Invoice.objects.get().invoice_number, 'HDQ-HDQ02-14375')
+        self.assertEqual(save_invoices(self.docs(), limit=1), 1)
 
     def test_repeat_import_adds_nothing(self):
         from .pos import save_invoices
@@ -868,3 +888,122 @@ class DispatchPagingTests(TestCase):
         body = self.client.get(reverse('warehouse_dispatch_export') + '?q=T64').content.decode()
         self.assertIn('D064', body)
         self.assertNotIn('D063', body)
+
+
+class FakeTills:
+    """LS Central with today's till transactions: a sale on account, a cash sale, a voided sale and a
+    refund on HDQ07. Amounts and quantities are negative for sales, as in LS Central."""
+
+    def __init__(self):
+        self.calls = []
+
+    def header(self, no, receipt, gross, to_account=0, status='_x0020_', customer='CL1000035', refund=False):
+        return {'StoreNo': 'HDQ', 'PosTerminalNo': 'HDQ07', 'TransactionNo': no,
+                'ReceiptNo': f'00000HDQ07{receipt:09d}', 'TransactionType': 'Sales', 'EntryStatus': status,
+                'Date': timezone.localdate().isoformat(), 'CustomerNo': customer, 'GrossAmount': gross,
+                'AmountToAccount': to_account, 'SaleIsReturnSale': refund}
+
+    def analytics(self, name, params=None):
+        self.calls.append(name)
+        where = (params or {}).get('$filter', '')
+        if name == 'lscTransactionHeaders':
+            rows = [self.header(4769, 8830, -335.65),
+                    self.header(4770, 8831, -115, to_account=115, customer='CL1001660'),
+                    self.header(4771, 8832, 0, status='Voided'),
+                    self.header(4772, 8833, 50, refund=True)]
+            if 'TransactionNo ge' in where:     # receipt numbers of ledger-imported invoices
+                low = int(where.split('TransactionNo ge ')[1].split(' ')[0])
+                high = int(where.split('TransactionNo le ')[1].split(' ')[0])
+                rows = [r for r in rows if low <= r['TransactionNo'] <= high]
+            return rows
+        if name == 'lscTransSalesEntries':
+            return [
+                {'POSTerminalNo': 'HDQ07', 'TransactionNo': 4769, 'LineNo': 10000, 'ItemNo': 'AL2032',
+                 'Quantity': -20, 'UnitOfMeasure': '20KGBAG', 'UOMQuantity': -1, 'NetAmount': -63.87},
+                {'POSTerminalNo': 'HDQ07', 'TransactionNo': 4769, 'LineNo': 20000, 'ItemNo': 'AL0112',
+                 'Quantity': -1, 'UnitOfMeasure': 'CASE', 'UOMQuantity': 0, 'NetAmount': -228},
+                {'POSTerminalNo': 'HDQ07', 'TransactionNo': 4770, 'LineNo': 10000, 'ItemNo': 'AL0112',
+                 'Quantity': -0.5, 'UnitOfMeasure': 'CASE', 'UOMQuantity': 0, 'NetAmount': -100},
+            ]
+        return []
+
+    def web_service(self, name, params=None):
+        return []       # no statements posted yet
+
+    def catalogue_items(self, where=None):
+        return [{'No': 'AL2032', 'Description': 'Nz Carrots 20Kg'},
+                {'No': 'AL0112', 'Description': 'Anchor Whipping Cream 12*1L'}]
+
+    def customer_names(self, numbers):
+        return {'CL1000035': 'HQ CASH CUSTOMER', 'CL1001660': 'LAVA HOTEL APIA'}
+
+
+class TillsAndBackOffice(FakeTills, FakeClient):
+    def __init__(self):
+        FakeClient.__init__(self, [])
+        FakeTills.__init__(self)
+
+
+@override_settings(**KEYS, LS_CENTRAL_IMPORT_POS=True, LS_CENTRAL_POS_MINUTES=30, LS_CENTRAL_SYNC_DAYS=0)
+class TillTests(TestCase):
+    def sync(self, client=None):
+        from .tills import sync_tills
+        return sync_tills(client or FakeTills())
+
+    def test_receipt_number_is_the_number_printed_on_the_receipt(self):
+        from .tills import receipt_number
+        self.assertEqual(receipt_number('00000HDQ07000008830', 'HDQ07'), '8830')
+        self.assertEqual(receipt_number('00000SAV01000000001', 'SAV01'), '1')
+
+    def test_todays_sales_come_in_before_the_statement_is_posted(self):
+        self.assertEqual(self.sync(), 2)       # not the voided sale or the refund
+        cash = Invoice.objects.get(invoice_number='HDQ-HDQ07-4769')
+        self.assertEqual((cash.customer_name, cash.status, cash.payment_method, cash.total_amount, cash.tax_amount,
+                          cash.site, cash.dispatch_status),
+                         ('HQ CASH CUSTOMER', 'paid', 'cash', Decimal('335.65'), Decimal('43.78'), 'HDQ', 'pending'))
+        self.assertEqual(cash.ls_central.receipt_no, '8830')
+        # The unit sold (one 20 kg bag), not the base unit (20 × 1 kg).
+        self.assertEqual(sorted((i.product.name, i.product.unit, i.quantity) for i in cash.items.all()),
+                         [('Anchor Whipping Cream 12*1L', 'case', 1), ('Nz Carrots 20Kg', '20kgbag', 1)])
+        account = Invoice.objects.get(invoice_number='HDQ-HDQ07-4770')
+        self.assertEqual((account.customer_name, account.status, account.payment_method),
+                         ('LAVA HOTEL APIA', 'unpaid', 'credit'))
+
+    def test_repeat_sync_and_next_mornings_ledger_add_nothing(self):
+        from .pos import save_invoices
+        self.sync()
+        client = FakeTills()
+        self.assertEqual(self.sync(client), 0)
+        self.assertNotIn('lscTransSalesEntries', client.calls)     # lines are read for new sales only
+        posted = {'id': 'POS:HDQ-HDQ07-4769', 'number': 'HDQ-HDQ07-4769', 'status': 'Paid'}
+        self.assertEqual(save_invoices([posted]), 0)
+        self.assertEqual(Invoice.objects.count(), 2)
+
+    def test_runs_with_every_sync(self):
+        run = sync_invoices(client=TillsAndBackOffice())
+        self.assertTrue(run.ok, run.message)
+        self.assertIn('2 new invoices imported (2 from the store tills)', run.message)
+
+    @override_settings(LS_CENTRAL_IMPORT_POS=False)
+    def test_turned_off_with_the_store_sales(self):
+        self.assertEqual(self.sync(), 0)
+        self.assertFalse(Invoice.objects.exists())
+
+    def test_ledger_imported_till_invoices_get_their_receipt_numbers(self):
+        from .pos import save_invoices
+        from .tills import fill_receipt_numbers
+        save_invoices([{'id': 'POS:HDQ-HDQ07-4770', 'number': 'HDQ-HDQ07-4770', 'status': 'Paid',
+                        'invoiceDate': timezone.localdate().isoformat(), 'shortcutDimension1Code': 'HDQ'}])
+        self.assertEqual(fill_receipt_numbers(FakeTills()), 1)
+        self.assertEqual(LsCentralInvoice.objects.get().receipt_no, '8831')
+        self.assertEqual(fill_receipt_numbers(FakeTills()), 0)
+
+    def test_dispatchers_find_a_sale_by_its_receipt_number(self):
+        self.sync()
+        user = User.objects.create_user('disp', password='pw')
+        UserProfile.objects.update_or_create(user=user, defaults={'role': 'wms_dispatcher', 'sites': 'HDQ'})
+        self.client.force_login(user)
+        resp = self.client.get(reverse('warehouse_dispatch_list') + '?q=8830&when=all')
+        self.assertContains(resp, 'HDQ-HDQ07-4769')
+        self.assertContains(resp, 'Receipt 8830')
+        self.assertNotContains(resp, 'HDQ-HDQ07-4770')

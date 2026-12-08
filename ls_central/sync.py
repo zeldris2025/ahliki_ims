@@ -245,7 +245,8 @@ def import_invoice(doc, matcher=None):
             existing.save(update_fields=['site'])
             return LsCentralInvoice.objects.create(
                 invoice=existing, ls_id=doc['id'], ls_number=number, ls_status=ls_status,
-                invoice_date=_date(doc.get('invoiceDate')), linked_existing=True, lines=_line_rows(doc))
+                invoice_date=_date(doc.get('invoiceDate')), linked_existing=True, lines=_line_rows(doc),
+                receipt_no=str(doc.get('receiptNo') or '')[:30])
 
         invoice = Invoice.objects.create(
             invoice_number=number,
@@ -266,7 +267,8 @@ def import_invoice(doc, matcher=None):
         rows, unmatched = _build_items(invoice, _line_rows(doc), matcher)
         return LsCentralInvoice.objects.create(
             invoice=invoice, ls_id=doc['id'], ls_number=number, ls_status=ls_status,
-            invoice_date=_date(doc.get('invoiceDate')), unmatched_lines=unmatched, lines=rows)
+            invoice_date=_date(doc.get('invoiceDate')), unmatched_lines=unmatched, lines=rows,
+            receipt_no=str(doc.get('receiptNo') or '')[:30])
 
 
 def _refresh_lines(record_pk, doc, matcher):
@@ -314,17 +316,31 @@ def complete_pick_list(invoice):
     return matcher.created
 
 
-def _fetch_invoices(client, since):
-    """Invoices dated since `since`, plus any numbered after the newest one imported.
+def _watermark():
+    """The invoice number to fetch after: the newest imported, or, when the last run left older
+    invoices waiting (the batch limit), the number that run started after."""
+    last = LsCentralSync.objects.filter(finished_at__isnull=False).first()
+    if last and last.resume_after:
+        return last.resume_after
+    numbers = [n for n in LsCentralInvoice.objects.values_list('ls_number', flat=True) if n.isdecimal()]
+    return max(numbers, key=int) if numbers else None
+
+
+def newest_first(doc):
+    """Sort key: the highest invoice number (then the latest date) first."""
+    number = str(doc.get('number') or '')
+    return int(number) if number.isdecimal() else -1, str(doc.get('invoiceDate') or '')
+
+
+def _fetch_invoices(client, since, newest):
+    """Invoices dated since `since`, plus any numbered after `newest`.
 
     The second query catches invoices posted now with an old date (e.g. month end), which the date
     filter alone never returns.
     """
     docs = client.sales_invoices(since)
-    numbers = [n for n in LsCentralInvoice.objects.values_list('ls_number', flat=True) if n.isdecimal()]
-    if not numbers:
+    if not newest:
         return docs     # first sync: the date window only, not the whole history
-    newest = max(numbers, key=int)
     seen = {d.get('id') for d in docs}
     for doc in client.sales_invoices_after(newest):
         number = str(doc.get('number') or '')
@@ -410,13 +426,17 @@ def _sync(user, days, client, force_pos):
     run = LsCentralSync.objects.create(triggered_by=user if user and user.is_authenticated else None)
     days = settings.LS_CENTRAL_SYNC_DAYS if days is None else days
     errors, rematched, from_stores = [], 0, 0
+    batch, started, waiting = settings.LS_CENTRAL_IMPORT_BATCH, 0, 0
     try:
         client = client or LsCentralClient.from_settings()
         matcher = ProductMatcher(client)
-        docs = _fetch_invoices(client, timezone.localdate() - timedelta(days=days))
+        # Kept until every new invoice is in, so a run that stops early never skips any.
+        run.resume_after = _watermark() or ''
+        docs = _fetch_invoices(client, timezone.localdate() - timedelta(days=days), run.resume_after)
         drafts, gone = _pending_drafts(client)
         seen = {d.get('id') for d in docs}
         docs += [d for d in drafts if d.get('id') not in seen]
+        docs.sort(key=newest_first, reverse=True)
         known = dict(LsCentralInvoice.objects.filter(ls_id__in=[d.get('id') for d in docs])
                      .values_list('ls_id', 'pk'))
         for doc in docs:
@@ -431,6 +451,10 @@ def _sync(user, days, client, force_pos):
                 run.updated += with_retry(_update_status, known[doc['id']], doc)
                 rematched += with_retry(_refresh_lines, known[doc['id']], doc, matcher)
                 continue
+            if batch and started >= batch:
+                waiting += 1    # older: left for the next sync
+                continue
+            started += 1
             try:
                 record = with_retry(import_invoice, doc, matcher)
             except IntegrityError:
@@ -442,16 +466,25 @@ def _sync(user, days, client, force_pos):
                 run.imported += 1
                 run.unmatched_lines += len(record.unmatched_lines)
         removed = sum(with_retry(_remove_deleted_draft, pk) for pk in gone)
+        if not waiting:
+            run.resume_after = ''
         if hasattr(client, 'web_service'):      # store sales come from the ledgers
             from .pos import sync_pos
+            from .tills import sync_tills
             try:
                 from_stores = sync_pos(client, matcher, force=force_pos)
             except LsCentralError as exc:
                 errors.append(f'Store (POS) invoices: {exc}')
+            try:    # today's sales, before their statements are posted
+                from_stores += sync_tills(client, matcher)
+            except LsCentralError as exc:
+                errors.append(f"Today's till sales: {exc}")
             run.imported += from_stores
         run.ok = True
         parts = [f'{run.imported} new invoice{"s" if run.imported != 1 else ""} imported'
                  + (f' ({from_stores} from the store tills)' if from_stores else '')]
+        if waiting:
+            parts.append(f'{waiting} older invoice{"s" if waiting != 1 else ""} waiting for the next sync')
         if run.updated:
             parts.append(f'{run.updated} marked paid')
         if removed:

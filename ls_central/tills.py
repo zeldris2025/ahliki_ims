@@ -1,0 +1,186 @@
+"""Today's store (POS) sales, read straight from the till transactions, before they are posted.
+
+The ledgers (pos.py) only have a till sale once its store statement is posted, normally the next
+working morning. The LS transaction tables have it as soon as the till closes the sale, so each sync
+imports today's sales from there. When the statement is posted the ledger import finds the same
+number already imported and leaves it alone, so nothing comes in twice.
+
+A till transaction becomes invoice <store>-<terminal>-<transaction no.> when it is posted (e.g.
+HDQ-HDQ07-4769). The number printed on the receipt (8830) is different: it is kept as the record's
+receipt_no so a sale can be found by the receipt the customer holds.
+
+In the transaction tables a sale has negative amounts and quantities, a refund positive ones.
+Voided sales and refunds are not imported (the ledger import skips refunds too).
+"""
+import logging
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from decimal import ROUND_HALF_UP, Decimal
+
+from django.conf import settings
+from django.utils import timezone
+
+from .models import LsCentralInvoice
+from .pos import MAX_DAYS, not_yet_imported, save_invoices, store_of
+from .sync import _decimal, with_retry
+
+logger = logging.getLogger(__name__)
+
+HEADER_FIELDS = ('StoreNo,PosTerminalNo,TransactionNo,ReceiptNo,TransactionType,EntryStatus,Date,'
+                 'CustomerNo,GrossAmount,AmountToAccount,SaleIsReturnSale')
+LINE_FIELDS = ('POSTerminalNo,TransactionNo,LineNo,ItemNo,Quantity,UnitOfMeasure,UOMQuantity,NetAmount')
+
+
+def receipt_number(receipt, terminal):
+    """'8830' for receipt 00000HDQ07000008830 on terminal HDQ07 — the number printed on the receipt."""
+    receipt = str(receipt or '')
+    tail = receipt.split(terminal, 1)[1] if terminal and terminal in receipt else receipt[-9:]
+    return str(int(tail)) if tail.isdecimal() else receipt
+
+
+def invoice_number(header):
+    return f"{header.get('StoreNo')}-{header.get('PosTerminalNo')}-{header.get('TransactionNo')}"
+
+
+def is_sale(header):
+    """A finished, not voided sale (refunds and mixed transactions that refund more are not)."""
+    return (header.get('TransactionType') == 'Sales'
+            and str(header.get('EntryStatus') or '').strip() in ('', '_x0020_')     # not 'Voided'
+            and not header.get('SaleIsReturnSale')
+            and _decimal(header.get('GrossAmount')) < 0
+            and store_of(invoice_number(header)) is not None)
+
+
+def _sale_lines(client, headers, day):
+    """The sales lines of these transactions: one query per terminal, run side by side."""
+    by_terminal = defaultdict(list)
+    for h in headers:
+        by_terminal[h['PosTerminalNo']].append(int(h['TransactionNo']))
+
+    def fetch(terminal):
+        numbers = by_terminal[terminal]
+        quoted = terminal.replace("'", "''")
+        return client.analytics('lscTransSalesEntries', {
+            '$filter': (f"POSTerminalNo eq '{quoted}' and Date eq {day.isoformat()} "
+                        f'and TransactionNo ge {min(numbers)} and TransactionNo le {max(numbers)}'),
+            '$select': LINE_FIELDS})
+
+    rows = defaultdict(list)
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for terminal, found in zip(by_terminal, pool.map(fetch, list(by_terminal))):
+            for row in found:
+                rows[(terminal, int(row.get('TransactionNo') or 0))].append(row)
+    return rows
+
+
+def _document(header, lines, customer_name):
+    number = invoice_number(header)
+    total = -_decimal(header.get('GrossAmount'))
+    on_account = _decimal(header.get('AmountToAccount')) > 0
+    doc_lines, net = [], Decimal(0)
+    for line in sorted(lines, key=lambda r: r.get('LineNo') or 0):
+        # Quantity is in the base unit; UOMQuantity, when set, in the unit sold (11 BALE60, not 660 EACH).
+        qty = -_decimal(line.get('UOMQuantity') or line.get('Quantity'))
+        amount = -_decimal(line.get('NetAmount'))
+        net += amount
+        if not qty and not amount:
+            continue
+        doc_lines.append({
+            'lineType': 'Item',
+            'lineObjectNumber': line.get('ItemNo') or '',
+            'description': line.get('ItemNo') or '',
+            'quantity': format(qty.normalize(), 'f'),
+            'unitOfMeasureCode': line.get('UnitOfMeasure') or '',
+            'unitPrice': (amount / qty).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP) if qty else None,
+            'netAmount': amount,
+        })
+    return {
+        'id': f'POS:{number}',
+        'number': number,
+        'status': 'Open' if on_account else 'Paid',
+        'invoiceDate': header.get('Date'),
+        'shortcutDimension1Code': header.get('StoreNo'),
+        'customerNumber': header.get('CustomerNo') or '',
+        'customerName': customer_name,
+        'paymentMethod': 'credit' if on_account else 'cash',
+        'totalAmountIncludingTax': total,
+        'totalTaxAmount': total - net,
+        'receiptNo': receipt_number(header.get('ReceiptNo'), header.get('PosTerminalNo')),
+        'salesInvoiceLines': doc_lines,
+    }
+
+
+def _describe(client, docs):
+    """Item descriptions from the catalogue for the lines (the transaction lines carry only the item no.)."""
+    numbers = sorted({line['lineObjectNumber'] for d in docs for line in d['salesInvoiceLines']
+                      if line['lineObjectNumber']})
+    names = {}
+    for start in range(0, len(numbers), 40):
+        where = ' or '.join(f"No eq '{n.replace(chr(39), chr(39) * 2)}'" for n in numbers[start:start + 40])
+        for row in client.catalogue_items(where):
+            names[row.get('No')] = row.get('Description') or ''
+    for doc in docs:
+        for line in doc['salesInvoiceLines']:
+            line['description'] = names.get(line['lineObjectNumber']) or line['description']
+
+
+def till_sales(client, day, only_new=True, limit=None):
+    """The finished sales the tills recorded on `day`, shaped like salesInvoices documents.
+    With `only_new`, lines are read only for sales not imported yet (the usual case: a handful)."""
+    headers = [h for h in client.analytics('lscTransactionHeaders', {
+        '$filter': f"Date eq {day.isoformat()} and TransactionType eq 'Sales'",
+        '$select': HEADER_FIELDS}) if is_sale(h)]
+    if only_new:
+        new = {d['id'] for d in not_yet_imported([{'id': f'POS:{invoice_number(h)}'} for h in headers])}
+        headers = [h for h in headers if f'POS:{invoice_number(h)}' in new]
+    if not headers:
+        return []
+    if limit:   # the latest sales first; the rest on the next sync
+        headers = sorted(headers, key=lambda h: int(h.get('TransactionNo') or 0), reverse=True)[:limit]
+    lines = _sale_lines(client, headers, day)
+    names = client.customer_names(h.get('CustomerNo') for h in headers)
+    docs = [_document(h, lines[(h['PosTerminalNo'], int(h['TransactionNo']))], names.get(h.get('CustomerNo'), ''))
+            for h in headers]
+    _describe(client, docs)
+    return docs
+
+
+def sync_tills(client, matcher=None):
+    """Import today's till sales that are not in the IMS yet. Returns how many were added."""
+    if not settings.LS_CENTRAL_IMPORT_POS:
+        return 0
+    docs = till_sales(client, timezone.localdate(), limit=settings.LS_CENTRAL_IMPORT_BATCH)
+    return save_invoices(docs, matcher) if docs else 0
+
+
+def fill_receipt_numbers(client, days=MAX_DAYS):
+    """Give till invoices imported from the ledgers (past `days` days) their receipt numbers.
+    Returns how many were filled. One query per terminal that has invoices missing one."""
+    since = timezone.localdate() - timedelta(days=days)
+    missing = defaultdict(dict)
+    for pk, number in LsCentralInvoice.objects.filter(
+            ls_id__startswith='POS:', receipt_no='', invoice_date__gte=since).values_list('pk', 'ls_number'):
+        store, terminal, transaction = (number.split('-') + ['', '', ''])[:3]
+        if store_of(number) and transaction.isdecimal():
+            missing[terminal][int(transaction)] = pk
+    if not missing:
+        return 0
+
+    def fetch(terminal):
+        numbers = missing[terminal]
+        quoted = terminal.replace("'", "''")
+        return client.analytics('lscTransactionHeaders', {
+            '$filter': (f"PosTerminalNo eq '{quoted}' and TransactionNo ge {min(numbers)} "
+                        f'and TransactionNo le {max(numbers)}'),
+            '$select': 'PosTerminalNo,TransactionNo,ReceiptNo'})
+
+    filled = 0
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for terminal, rows in zip(missing, pool.map(fetch, list(missing))):
+            for row in rows:
+                pk = missing[terminal].get(int(row.get('TransactionNo') or 0))
+                if pk and row.get('ReceiptNo'):
+                    filled += with_retry(LsCentralInvoice.objects.filter(pk=pk, receipt_no='').update,
+                                         receipt_no=receipt_number(row['ReceiptNo'], terminal)[:30])
+    return filled

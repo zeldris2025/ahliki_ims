@@ -14,6 +14,7 @@ The automatic sync (sync_pos) imports today's batch: the newest day the stores h
 first asks only for the day's invoice numbers, which is quick, and reads the ledgers in full only
 when some are not imported yet. import_pos_invoices fetches older days (past MAX_DAYS at most).
 """
+import logging
 import re
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -25,8 +26,11 @@ from django.db import IntegrityError
 from django.db.models import Max
 from django.utils import timezone
 
+from .client import LsCentralError
 from .models import LsCentralInvoice, LsCentralPosDay
 from .sync import ProductMatcher, _decimal, import_invoice, with_retry
+
+logger = logging.getLogger(__name__)
 
 MAX_DAYS = 5    # how far back POS invoices may be imported; the full history is over 330,000 invoices
 # How far back the automatic sync looks for the newest posted day (Saturday's sales, on a Monday).
@@ -145,11 +149,20 @@ def not_yet_imported(docs):
     return [d for d in docs if d['id'] not in known]
 
 
-def save_invoices(docs, matcher=None):
-    """Put POS invoices into Pending Dispatch. Safe to repeat. Returns how many were added."""
+def pos_newest_first(number):
+    """Sort key for HDQ-HDQ02-14375: the transaction number, so the latest sales come first."""
+    tail = str(number).rsplit('-', 1)[-1]
+    return int(tail) if tail.isdecimal() else -1
+
+
+def save_invoices(docs, matcher=None, limit=None):
+    """Put POS invoices into Pending Dispatch, newest first, at most `limit` (default
+    LS_CENTRAL_IMPORT_BATCH; the rest on the next call). Safe to repeat. Returns how many were added."""
     matcher = matcher or ProductMatcher()
+    limit = settings.LS_CENTRAL_IMPORT_BATCH if limit is None else limit
+    new = sorted(not_yet_imported(docs), key=lambda d: pos_newest_first(d.get('number')), reverse=True)
     added = 0
-    for doc in not_yet_imported(docs):
+    for doc in new[:limit] if limit else new:
         try:
             record = with_retry(import_invoice, doc, matcher)
         except IntegrityError:
@@ -183,9 +196,11 @@ def sync_pos(client, matcher=None, force=False):
         return 0
     now = timezone.now()
     last = LsCentralPosDay.objects.aggregate(last=Max('checked_at'))['last']
-    if not force and last and now - last < timedelta(minutes=settings.LS_CENTRAL_POS_MINUTES):
-        return 0
     today = timezone.localdate()
+    unfinished = LsCentralPosDay.objects.filter(       # a batch cut short by the limit carries on
+        complete=False, posted__gt=0, day__gte=today - timedelta(days=LOOK_BACK_DAYS)).exists()
+    if not force and not unfinished and last and now - last < timedelta(minutes=settings.LS_CENTRAL_POS_MINUTES):
+        return 0
     LsCentralPosDay.objects.filter(day__lt=today - timedelta(days=MAX_DAYS)).delete()
     added = 0
     for back in range(LOOK_BACK_DAYS + 1):
@@ -200,4 +215,9 @@ def sync_pos(client, matcher=None, force=False):
             'complete': imported >= len(numbers)})
         if numbers:
             break       # the newest posted day: today's batch
+    from .tills import fill_receipt_numbers
+    try:
+        fill_receipt_numbers(client)
+    except LsCentralError as exc:     # the invoices are in; only their receipt numbers wait
+        logger.warning('Till receipt numbers not filled: %s', exc)
     return added

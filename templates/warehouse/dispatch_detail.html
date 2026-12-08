@@ -8,7 +8,7 @@
 <div class="page-header">
   <div>
     <h1>{{ invoice.invoice_number }}{% if invoice.is_ls_draft %} <span class="badge badge-amber" style="vertical-align:middle">Draft</span>{% endif %}</h1>
-    <p>{{ invoice.customer_name|default:"Walk-in" }} &mdash; {{ invoice.created_at|date:"d M Y H:i" }}</p>
+    <p>{{ invoice.customer_name|default:"Walk-in" }} &mdash; {{ invoice.created_at|date:"d M Y g:i A" }}</p>
   </div>
   <div style="display:flex;gap:8px">
     {% if invoice.invoice_file %}
@@ -32,7 +32,7 @@
   <div>
     <strong>Dispatched</strong> — Processed by
     <strong>{% if invoice.dispatched_by %}{{ invoice.dispatched_by|staff_name }}{% else %}—{% endif %}</strong>
-    on {{ invoice.dispatched_at|date:"d M Y H:i" }}.
+    on {{ invoice.dispatched_at|date:"d M Y g:i A" }}.
   </div>
 </div>
 {% else %}
@@ -206,6 +206,7 @@
       <div class="card-body">
         <table style="width:100%;border-collapse:collapse">
           <tr><td style="color:var(--gray-500);padding:7px 0;font-size:13px">Invoice #</td><td><strong>{{ invoice.invoice_number }}</strong></td></tr>
+          {% if invoice.ls_central.receipt_no %}<tr><td style="color:var(--gray-500);padding:7px 0;font-size:13px">Till receipt</td><td>{{ invoice.ls_central.receipt_no }}</td></tr>{% endif %}
           <tr><td style="color:var(--gray-500);padding:7px 0;font-size:13px">Customer</td><td>{{ invoice.customer_name|default:"Walk-in" }}</td></tr>
           {% if invoice.account_number %}<tr><td style="color:var(--gray-500);padding:7px 0;font-size:13px">Account #</td><td>{{ invoice.account_number }}</td></tr>{% endif %}
           {% if invoice.salesperson %}<tr><td style="color:var(--gray-500);padding:7px 0;font-size:13px">Salesperson</td><td>{{ invoice.salesperson }}</td></tr>{% endif %}
@@ -219,7 +220,7 @@
           </td></tr>
           {% if invoice.dispatch_status == 'dispatched' %}
           <tr><td style="color:var(--gray-500);padding:7px 0;font-size:13px">Dispatched by</td><td>{% if invoice.dispatched_by %}{{ invoice.dispatched_by|staff_name }}{% else %}—{% endif %}</td></tr>
-          <tr><td style="color:var(--gray-500);padding:7px 0;font-size:13px">Dispatched at</td><td>{{ invoice.dispatched_at|date:"d M Y H:i" }}</td></tr>
+          <tr><td style="color:var(--gray-500);padding:7px 0;font-size:13px">Dispatched at</td><td>{{ invoice.dispatched_at|date:"d M Y g:i A" }}</td></tr>
           {% if invoice.truck_plate %}
           <tr><td style="color:var(--gray-500);padding:7px 0;font-size:13px">Truck Plate</td><td>
             <span style="font-family:monospace;font-weight:700;background:var(--gray-100,#f3f4f6);padding:3px 10px;border-radius:4px;letter-spacing:1px">{{ invoice.truck_plate }}</span>
@@ -249,7 +250,7 @@
           </div>
           <div>
             <span style="font-weight:600;font-size:13px">{% if comment.author %}{{ comment.author|staff_name }}{% else %}System{% endif %}</span>
-            <span style="color:var(--gray-400);font-size:12px;margin-left:8px">{{ comment.created_at|date:"d M Y H:i" }}</span>
+            <span style="color:var(--gray-400);font-size:12px;margin-left:8px">{{ comment.created_at|date:"d M Y g:i A" }}</span>
           </div>
         </div>
         <p style="margin:0;font-size:13px;white-space:pre-wrap">{{ comment.body }}</p>

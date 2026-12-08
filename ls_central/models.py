@@ -8,6 +8,9 @@ class LsCentralInvoice(models.Model):
     ls_id = models.CharField('LS Central id', max_length=64, unique=True)
     ls_number = models.CharField('LS Central number', max_length=100)
     ls_status = models.CharField(max_length=30, blank=True)
+    # Store (POS) sales only: the number printed on the till receipt (e.g. 8830), which is not the
+    # invoice number (HDQ-HDQ07-4769). Lets staff find a sale by the receipt the customer holds.
+    receipt_no = models.CharField('till receipt no.', max_length=30, blank=True, db_index=True)
     invoice_date = models.DateField(null=True, blank=True)
     # Lines that could not be matched to a product in the catalogue, as LS Central sent them.
     unmatched_lines = models.JSONField(default=list, blank=True)
@@ -36,6 +39,8 @@ class LsCentralSync(models.Model):
     updated = models.PositiveIntegerField(default=0)
     unmatched_lines = models.PositiveIntegerField(default=0)
     message = models.TextField(blank=True)
+    # When a run left older back-office invoices for later: the invoice number the next run starts after.
+    resume_after = models.CharField(max_length=20, blank=True)
     triggered_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
 
     class Meta:

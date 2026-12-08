@@ -1345,7 +1345,8 @@ def _search_log(invoices, q='', date_from='', date_to=''):
             pass
     if q:
         invoices = invoices.filter(
-            Q(invoice_number__icontains=q) | Q(customer_name__icontains=q) | Q(truck_plate__icontains=q)
+            Q(invoice_number__icontains=q) | Q(ls_central__receipt_no=q.lstrip('0') or q)
+            | Q(customer_name__icontains=q) | Q(truck_plate__icontains=q)
             | Q(dispatched_by__first_name__icontains=q) | Q(dispatched_by__last_name__icontains=q)
             | Q(dispatched_by__username__icontains=q))
     return invoices
@@ -1418,7 +1419,8 @@ def warehouse_dispatch_list(request):
     all_pending = visible_invoices(request.user).filter(dispatch_status='pending')
     if q:
         all_pending = all_pending.filter(
-            Q(invoice_number__icontains=q) | Q(customer_name__icontains=q) | Q(account_number__icontains=q)
+            Q(invoice_number__icontains=q) | Q(ls_central__receipt_no=q.lstrip('0') or q)
+            | Q(customer_name__icontains=q) | Q(account_number__icontains=q)
             | Q(cashier__first_name__icontains=q) | Q(cashier__last_name__icontains=q)
             | Q(cashier__username__icontains=q))
     dated_pending = _between(all_pending, 'created_at', pending_from, pending_to)
@@ -1647,7 +1649,7 @@ def warehouse_dispatch_export(request):
         if inv.dispatched_by:
             dispatched_by = inv.dispatched_by.get_full_name() or inv.dispatched_by.username
         writer.writerow([
-            inv.dispatched_at.strftime('%d/%m/%Y %H:%M') if inv.dispatched_at else '',
+            inv.dispatched_at.strftime('%d/%m/%Y %I:%M %p') if inv.dispatched_at else '',
             inv.invoice_number,
             inv.customer_name or 'Walk-in',
             inv.account_number or '',

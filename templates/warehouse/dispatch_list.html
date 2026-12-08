@@ -102,7 +102,7 @@
       name="q"
       id="pendingSearch"
       value="{{ q }}"
-      placeholder="Search invoice #, customer, account… (press Enter)"
+      placeholder="Search invoice #, receipt #, customer, account… (press Enter)"
       style="flex:1;min-width:180px;padding:8px 14px;border:1px solid var(--gray-200);border-radius:7px;font-size:13px;outline:none"
     >
     <button type="submit" class="btn btn-secondary btn-sm">Search</button>
@@ -128,13 +128,13 @@
         <tbody id="pendingBody">
         {% for inv in pending_page %}
         <tr>
-          <td><strong>{{ inv.invoice_number }}</strong>{% if inv.site %} <span class="badge badge-gray">{{ inv.site }}</span>{% endif %} {% if inv.is_ls_draft %}<span class="badge badge-amber" title="Still a draft in LS Central — not posted yet, may change">Draft</span>{% endif %}</td>
+          <td><strong>{{ inv.invoice_number }}</strong>{% if inv.ls_central.receipt_no %} <span style="font-size:12px;color:var(--gray-500)" title="Number on the till receipt">Receipt {{ inv.ls_central.receipt_no }}</span>{% endif %}{% if inv.site %} <span class="badge badge-gray">{{ inv.site }}</span>{% endif %} {% if inv.is_ls_draft %}<span class="badge badge-amber" title="Still a draft in LS Central — not posted yet, may change">Draft</span>{% endif %}</td>
           <td>{{ inv.customer_name|default:"Walk-in" }}</td>
           <td>{{ inv.account_number|default:"—" }}</td>
           <td>{{ inv.item_count }} item{{ inv.item_count|pluralize }}</td>
           <td><strong>SAT${{ inv.total_amount }}</strong></td>
           <td style="font-size:12px">{% if inv.ls_central %}<span class="badge badge-blue">LS Central</span>{% else %}{% if inv.cashier %}{{ inv.cashier|staff_name }}{% else %}—{% endif %}{% endif %}</td>
-          <td style="font-size:12px">{{ inv.created_at|date:"d M Y H:i" }}</td>
+          <td style="font-size:12px">{{ inv.created_at|date:"d M Y g:i A" }}</td>
           <td>
             <a href="{% url 'warehouse_dispatch_detail' inv.pk %}" class="btn btn-primary btn-sm">
               Process Dispatch →
@@ -179,7 +179,7 @@
       name="lq"
       id="logSearch"
       value="{{ lq }}"
-      placeholder="Search invoice, customer, plate… (press Enter)"
+      placeholder="Search invoice, receipt #, customer, plate… (press Enter)"
       style="flex:1;min-width:180px;padding:8px 14px;border:1px solid var(--gray-200);border-radius:7px;font-size:13px;outline:none"
     >
     <label style="font-size:13px;color:var(--gray-500);white-space:nowrap;display:flex;align-items:center;gap:6px">
@@ -216,8 +216,8 @@
         <tbody id="logBody">
         {% for inv in log_page %}
         <tr>
-          <td style="white-space:nowrap">{{ inv.dispatched_at|date:"d M Y H:i"|default:"—" }}</td>
-          <td><strong>{{ inv.invoice_number }}</strong>{% if inv.site %} <span class="badge badge-gray">{{ inv.site }}</span>{% endif %} {% if inv.is_ls_draft %}<span class="badge badge-amber" title="Still a draft in LS Central — not posted yet, may change">Draft</span>{% endif %}</td>
+          <td style="white-space:nowrap">{{ inv.dispatched_at|date:"d M Y g:i A"|default:"—" }}</td>
+          <td><strong>{{ inv.invoice_number }}</strong>{% if inv.ls_central.receipt_no %} <span style="font-size:12px;color:var(--gray-500)" title="Number on the till receipt">Receipt {{ inv.ls_central.receipt_no }}</span>{% endif %}{% if inv.site %} <span class="badge badge-gray">{{ inv.site }}</span>{% endif %} {% if inv.is_ls_draft %}<span class="badge badge-amber" title="Still a draft in LS Central — not posted yet, may change">Draft</span>{% endif %}</td>
           <td>{{ inv.customer_name|default:"Walk-in" }}</td>
           <td><strong>SAT${{ inv.total_amount }}</strong></td>
           <td>{% if inv.dispatched_by %}{{ inv.dispatched_by|staff_name }}{% else %}—{% endif %}</td>

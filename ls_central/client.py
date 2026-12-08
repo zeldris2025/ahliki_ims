@@ -179,6 +179,16 @@ class LsCentralClient:
         only = f"PriceListCode eq '{_quote(price_list)}'" + (f' and ({where})' if where else '')
         return self.analytics('priceListLines', _params(only, CATALOGUE_PRICE_FIELDS))
 
+    def customer_names(self, numbers):
+        """{customer no.: name} for the given customer numbers (asked 15 at a time)."""
+        numbers, names = sorted({str(n) for n in numbers if n}), {}
+        for start in range(0, len(numbers), 15):
+            where = ' or '.join(f"number eq '{_quote(n)}'" for n in numbers[start:start + 15])
+            for row in self.get_all(f'companies({self.company_id()})/customers',
+                                    {'$filter': where, '$select': 'number,displayName'}):
+                names[row.get('number')] = row.get('displayName') or ''
+        return names
+
     def sales_invoices(self, since):
         """Sales invoices dated on or after `since` (a date), each with its lines."""
         return self.get_all(f'companies({self.company_id()})/salesInvoices', {
