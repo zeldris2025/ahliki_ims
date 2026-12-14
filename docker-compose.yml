@@ -1,5 +1,5 @@
 # Ah Liki IMS — run with:  docker compose up -d --build
-# Then open http://10.10.8.49:8080 (or http://localhost:8080). See DOCKER.md.
+# Then open https://10.10.8.49 (or https://localhost). See DOCKER.md.
 services:
   web:
     build: .
@@ -10,8 +10,13 @@ services:
     environment:
       SQLITE_PATH: /app/data/db.sqlite3
       MEDIA_ROOT: /app/data/media
+      # HTTPS: a self-signed certificate is made here on first start; swap in a real one any time.
+      TLS_CERT_FILE: /app/data/certs/server.crt
+      TLS_KEY_FILE: /app/data/certs/server.key
+      DJANGO_HTTPS: "true"
     ports:
-      - "${APP_PORT:-8080}:8000"
+      # HTTPS on 443. Fixed here so a leftover APP_PORT in a terminal can't move it to another port.
+      - "443:8000"
     volumes:
       # The live database and uploads live here on your machine, outside the container,
       # so rebuilding or removing the container never loses data. Back this folder up.

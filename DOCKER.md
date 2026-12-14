@@ -1,6 +1,7 @@
 # Running Ah Liki IMS in Docker
 
-The app runs in one container (Django + gunicorn) and is opened at **http://10.10.8.49:8080**.
+The app runs in one container (Django + gunicorn) and is opened over HTTPS on port 443 at **https://10.10.8.49**
+(no port needed — 443 is the browser's default for https).
 
 ## First start
 
@@ -12,7 +13,7 @@ The app runs in one container (Django + gunicorn) and is opened at **http://10.1
    docker compose up -d --build
    ```
 
-3. Open **http://10.10.8.49:8080** and log in with your usual username and password.
+3. Open **https://10.10.8.49** and log in with your usual username and password.
 
 On the first start the container copies `db.sqlite3` (and any `media/` uploads) into the `docker-data/` folder,
 so everything you had carries across. From then on **`docker-data/` is the live database** —
@@ -63,19 +64,27 @@ To back up, stop the app (`docker compose down`), copy the `docker-data` folder 
 
 `.env` holds the settings (it is git-ignored; `.env.example` is the template):
 
-- `APP_PORT` — port on this machine (default `8080`).
+- `APP_PORT` — port on this machine (no longer used — the port is fixed at `443` in docker-compose.yml).
 - `DJANGO_SECRET_KEY` — already generated; keep it private.
 - `DJANGO_ALLOWED_HOSTS` / `DJANGO_CSRF_TRUSTED_ORIGINS` — the addresses people type in the browser.
   **If the PC's IP or the port changes, update both**, otherwise logins fail with "CSRF verification failed".
   Then run `docker compose up -d`.
 
+## HTTPS certificate
+
+On its first start the container makes a self-signed certificate in `docker-data/certs/` covering the
+addresses in `DJANGO_ALLOWED_HOSTS`. Browsers show a one-time "Your connection isn't private" warning —
+click **Advanced → Continue** on each PC/phone. To use a real certificate, replace
+`docker-data/certs/server.crt` and `server.key` and run `docker compose restart`. After adding a new
+address to `DJANGO_ALLOWED_HOSTS`, delete both files and restart so a new certificate covers it.
+
 ## Opening it from other computers
 
-Other PCs on the network use **http://10.10.8.49:8080**. If they cannot connect, allow the port through
+Other PCs on the network use **https://10.10.8.49**. If they cannot connect, allow the port through
 Windows Firewall (PowerShell as Administrator):
 
 ```
-New-NetFirewallRule -DisplayName "Ah Liki IMS 8080" -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow
+New-NetFirewallRule -DisplayName "Ah Liki IMS HTTPS" -Direction Inbound -Protocol TCP -LocalPort 443 -Action Allow
 ```
 
 Give this PC a fixed IP (DHCP reservation on the router) so the address does not change.

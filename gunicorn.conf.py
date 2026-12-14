@@ -9,6 +9,11 @@ accesslog = '-'
 errorlog = '-'
 forwarded_allow_ips = '*'   # Azure's front end sits in front of the container
 
+# Office Docker install: gunicorn serves HTTPS itself (published on port 443, see docker-compose.yml).
+if os.environ.get('TLS_CERT_FILE'):
+    certfile = os.environ['TLS_CERT_FILE']
+    keyfile = os.environ['TLS_KEY_FILE']
+
 # LIVE_RELOAD=1 (docker-compose.dev.yml): restart workers when code or a template changes.
 # Polling, because file-change events don't cross a Windows bind mount.
 if os.environ.get('LIVE_RELOAD', '').lower() in ('1', 'true', 'yes'):

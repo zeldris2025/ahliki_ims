@@ -24,4 +24,9 @@ fi
 
 python manage.py migrate --noinput
 
+# HTTPS (TLS_CERT_FILE set in docker-compose.yml): make a self-signed certificate on first start.
+if [ -n "$TLS_CERT_FILE" ]; then
+    python /app/docker/make_cert.py "$TLS_CERT_FILE" "$TLS_KEY_FILE"
+fi
+
 exec "$@"
