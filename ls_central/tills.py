@@ -23,7 +23,7 @@ from django.utils import timezone
 
 from .models import LsCentralInvoice
 from .pos import MAX_DAYS, not_yet_imported, save_invoices, store_of
-from .sync import _decimal, with_retry
+from .sync import _decimal, sale_time, with_retry
 
 logger = logging.getLogger(__name__)
 
@@ -163,6 +163,7 @@ def sync_tills(client, matcher=None):
 def fill_receipt_numbers(client, days=MAX_DAYS):
     """Give till invoices imported from the ledgers (past `days` days) their receipt numbers.
     Returns how many were filled. One query per terminal that has invoices missing one."""
+    from inventory.models import Invoice
     since = timezone.localdate() - timedelta(days=days)
     missing = defaultdict(dict)
     for pk, number in LsCentralInvoice.objects.filter(
@@ -179,7 +180,7 @@ def fill_receipt_numbers(client, days=MAX_DAYS):
         return client.analytics('lscTransactionHeaders', {
             '$filter': (f"PosTerminalNo eq '{quoted}' and TransactionNo ge {min(numbers)} "
                         f'and TransactionNo le {max(numbers)}'),
-            '$select': 'PosTerminalNo,TransactionNo,ReceiptNo'})
+            '$select': 'PosTerminalNo,TransactionNo,ReceiptNo,Date,Time'})
 
     filled = 0
     with ThreadPoolExecutor(max_workers=6) as pool:
@@ -189,4 +190,29 @@ def fill_receipt_numbers(client, days=MAX_DAYS):
                 if pk and row.get('ReceiptNo'):
                     filled += with_retry(LsCentralInvoice.objects.filter(pk=pk, receipt_no='').update,
                                          receipt_no=receipt_number(row['ReceiptNo'], terminal)[:30])
+                    sold = sale_time(sold_at(row))
+                    if sold:    # the ledgers give only the date: show the time it was rung up
+                        with_retry(Invoice.objects.filter(ls_central__pk=pk).update, created_at=sold)
     return filled
+
+
+def fix_sale_times(client, days=MAX_DAYS):
+    """Give till invoices of the past `days` days the time they were rung up (invoices imported
+    before the time of sale was kept show their import time). Returns how many changed."""
+    from inventory.models import Invoice
+    changed = 0
+    for back in range(days + 1):
+        day = timezone.localdate() - timedelta(days=back)
+        times = {}
+        for h in client.analytics('lscTransactionHeaders', {
+                '$filter': f"Date eq {day.isoformat()} and TransactionType eq 'Sales'",
+                '$select': 'StoreNo,PosTerminalNo,TransactionNo,Date,Time'}):
+            sold = sale_time(sold_at(h))
+            if sold:
+                times[invoice_number(h)] = sold
+        for pk, number, created in Invoice.objects.filter(
+                ls_central__ls_id__startswith='POS:', invoice_number__in=list(times)).values_list(
+                'pk', 'invoice_number', 'created_at'):
+            if created != times[number]:
+                changed += with_retry(Invoice.objects.filter(pk=pk).update, created_at=times[number])
+    return changed

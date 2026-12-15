@@ -900,7 +900,8 @@ class FakeTills:
     def header(self, no, receipt, gross, to_account=0, status='_x0020_', customer='CL1000035', refund=False):
         return {'StoreNo': 'HDQ', 'PosTerminalNo': 'HDQ07', 'TransactionNo': no,
                 'ReceiptNo': f'00000HDQ07{receipt:09d}', 'TransactionType': 'Sales', 'EntryStatus': status,
-                'Date': timezone.localdate().isoformat(), 'CustomerNo': customer, 'GrossAmount': gross,
+                'Date': timezone.localdate().isoformat(), 'Time': f'15:{no % 60:02d}:14.337',
+                'CustomerNo': customer, 'GrossAmount': gross,
                 'AmountToAccount': to_account, 'SaleIsReturnSale': refund}
 
     def analytics(self, name, params=None):
@@ -1003,6 +1004,27 @@ class TillTests(TestCase):
         docs = till_sales(TwoTills(), timezone.localdate())
         self.assertEqual(save_invoices(docs, limit=1), 1)
         self.assertEqual(Invoice.objects.get().invoice_number, 'HDQ-HDQ08-9089')
+
+    def sold_at(self, number):
+        return timezone.localtime(Invoice.objects.get(invoice_number=number).created_at).strftime('%H:%M:%S')
+
+    def test_invoice_shows_the_time_it_was_rung_up_not_imported(self):
+        self.sync()
+        self.assertEqual(self.sold_at('HDQ-HDQ07-4769'), '15:29:14')     # 4769 % 60 = 29
+
+    def test_ledger_imported_and_older_invoices_get_the_time_of_sale(self):
+        from .pos import save_invoices
+        from .tills import fill_receipt_numbers, fix_sale_times
+        save_invoices([{'id': 'POS:HDQ-HDQ07-4770', 'number': 'HDQ-HDQ07-4770', 'status': 'Paid',
+                        'invoiceDate': timezone.localdate().isoformat(), 'shortcutDimension1Code': 'HDQ'},
+                       {'id': 'POS:HDQ-HDQ07-4769', 'number': 'HDQ-HDQ07-4769', 'status': 'Paid',
+                        'invoiceDate': timezone.localdate().isoformat(), 'shortcutDimension1Code': 'HDQ',
+                        'receiptNo': '8830'}])
+        fill_receipt_numbers(FakeTills())
+        self.assertEqual(self.sold_at('HDQ-HDQ07-4770'), '15:30:14')
+        self.assertEqual(fix_sale_times(FakeTills(), days=0), 1)           # 4769 had a receipt no. already
+        self.assertEqual(self.sold_at('HDQ-HDQ07-4769'), '15:29:14')
+        self.assertEqual(fix_sale_times(FakeTills(), days=0), 0)
 
     @override_settings(LS_CENTRAL_IMPORT_POS=False)
     def test_turned_off_with_the_store_sales(self):

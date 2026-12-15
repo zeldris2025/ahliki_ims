@@ -10,7 +10,7 @@ import re
 import threading
 import time
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from django.conf import settings
@@ -43,6 +43,18 @@ def _date(value):
         return date.fromisoformat(str(value)[:10]) if value else None
     except ValueError:
         return None
+
+
+def sale_time(value):
+    """'2026-12-15T15:30:14.337' (a till's local time of sale) as an aware datetime, or None."""
+    value = str(value or '').strip()
+    if 'T' not in value:
+        return None     # a date alone: no time to show
+    try:
+        moment = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return timezone.make_aware(moment) if timezone.is_naive(moment) else moment
 
 
 def _site(doc):
@@ -262,6 +274,8 @@ def import_invoice(doc, matcher=None):
             tax_amount=_decimal(doc.get('totalTaxAmount')),
             salesperson=str(doc.get('salesperson') or doc.get('salespersonCode') or '')[:100],
             notes='Imported from LS Central.',
+            # Till sales show when they were rung up, as on the receipt, not when they were imported.
+            created_at=sale_time(doc.get('soldAt')) or timezone.now(),
         )
 
         rows, unmatched = _build_items(invoice, _line_rows(doc), matcher)
