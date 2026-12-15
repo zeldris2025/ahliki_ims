@@ -27,7 +27,7 @@ from .sync import _decimal, with_retry
 
 logger = logging.getLogger(__name__)
 
-HEADER_FIELDS = ('StoreNo,PosTerminalNo,TransactionNo,ReceiptNo,TransactionType,EntryStatus,Date,'
+HEADER_FIELDS = ('StoreNo,PosTerminalNo,TransactionNo,ReceiptNo,TransactionType,EntryStatus,Date,Time,'
                  'CustomerNo,GrossAmount,AmountToAccount,SaleIsReturnSale')
 LINE_FIELDS = ('POSTerminalNo,TransactionNo,LineNo,ItemNo,Quantity,UnitOfMeasure,UOMQuantity,NetAmount')
 
@@ -37,6 +37,11 @@ def receipt_number(receipt, terminal):
     receipt = str(receipt or '')
     tail = receipt.split(terminal, 1)[1] if terminal and terminal in receipt else receipt[-9:]
     return str(int(tail)) if tail.isdecimal() else receipt
+
+
+def sold_at(header):
+    """'2026-12-15T15:30:14.337' — when the sale was rung up, for putting the latest first."""
+    return f"{header.get('Date') or ''}T{header.get('Time') or ''}"
 
 
 def invoice_number(header):
@@ -100,6 +105,7 @@ def _document(header, lines, customer_name):
         'number': number,
         'status': 'Open' if on_account else 'Paid',
         'invoiceDate': header.get('Date'),
+        'soldAt': sold_at(header),
         'shortcutDimension1Code': header.get('StoreNo'),
         'customerNumber': header.get('CustomerNo') or '',
         'customerName': customer_name,
@@ -136,8 +142,8 @@ def till_sales(client, day, only_new=True, limit=None):
         headers = [h for h in headers if f'POS:{invoice_number(h)}' in new]
     if not headers:
         return []
-    if limit:   # the latest sales first; the rest on the next sync
-        headers = sorted(headers, key=lambda h: int(h.get('TransactionNo') or 0), reverse=True)[:limit]
+    if limit:   # the latest sales first, by time of sale across all tills; the rest on the next sync
+        headers = sorted(headers, key=sold_at, reverse=True)[:limit]
     lines = _sale_lines(client, headers, day)
     names = client.customer_names(h.get('CustomerNo') for h in headers)
     docs = [_document(h, lines[(h['PosTerminalNo'], int(h['TransactionNo']))], names.get(h.get('CustomerNo'), ''))

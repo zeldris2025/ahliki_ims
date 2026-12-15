@@ -149,10 +149,12 @@ def not_yet_imported(docs):
     return [d for d in docs if d['id'] not in known]
 
 
-def pos_newest_first(number):
-    """Sort key for HDQ-HDQ02-14375: the transaction number, so the latest sales come first."""
-    tail = str(number).rsplit('-', 1)[-1]
-    return int(tail) if tail.isdecimal() else -1
+def pos_newest_first(doc):
+    """Sort key (use with reverse=True) that puts the latest sales first, whichever till rang them up.
+    Till sales carry the time of sale (soldAt). Ledger invoices have only a date, so within a day
+    they fall back to the transaction number, which each till counts on its own."""
+    tail = str(doc.get('number') or '').rsplit('-', 1)[-1]
+    return (str(doc.get('soldAt') or doc.get('invoiceDate') or ''), int(tail) if tail.isdecimal() else -1)
 
 
 def save_invoices(docs, matcher=None, limit=None):
@@ -160,7 +162,7 @@ def save_invoices(docs, matcher=None, limit=None):
     LS_CENTRAL_IMPORT_BATCH; the rest on the next call). Safe to repeat. Returns how many were added."""
     matcher = matcher or ProductMatcher()
     limit = settings.LS_CENTRAL_IMPORT_BATCH if limit is None else limit
-    new = sorted(not_yet_imported(docs), key=lambda d: pos_newest_first(d.get('number')), reverse=True)
+    new = sorted(not_yet_imported(docs), key=pos_newest_first, reverse=True)
     added = 0
     for doc in new[:limit] if limit else new:
         try:

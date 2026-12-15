@@ -984,6 +984,26 @@ class TillTests(TestCase):
         self.assertTrue(run.ok, run.message)
         self.assertIn('2 new invoices imported (2 from the store tills)', run.message)
 
+    def test_latest_sale_comes_first_whichever_till_rang_it_up(self):
+        """VAI03 counts far higher than HDQ08, but HDQ08's sale is the later one, so it goes first."""
+        class TwoTills(FakeTills):
+            def analytics(self, name, params=None):
+                if name == 'lscTransactionHeaders':
+                    early = {**self.header(26988, 9001, -50), 'StoreNo': 'VAI', 'PosTerminalNo': 'VAI03',
+                             'ReceiptNo': '00000VAI03000009001', 'Time': '11:05:00'}
+                    late = {**self.header(9089, 13350, -763.12), 'StoreNo': 'HDQ', 'PosTerminalNo': 'HDQ08',
+                            'ReceiptNo': '00000HDQ08000013350', 'Time': '15:30:14.337'}
+                    return [early, late]
+                return []
+
+        from .pos import save_invoices
+        from .tills import till_sales
+        docs = till_sales(TwoTills(), timezone.localdate(), limit=1)
+        self.assertEqual([d['number'] for d in docs], ['HDQ-HDQ08-9089'])
+        docs = till_sales(TwoTills(), timezone.localdate())
+        self.assertEqual(save_invoices(docs, limit=1), 1)
+        self.assertEqual(Invoice.objects.get().invoice_number, 'HDQ-HDQ08-9089')
+
     @override_settings(LS_CENTRAL_IMPORT_POS=False)
     def test_turned_off_with_the_store_sales(self):
         self.assertEqual(self.sync(), 0)
