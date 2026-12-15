@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.core.paginator import Paginator
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import redirect, render
@@ -12,6 +13,7 @@ from .models import LsCentralInvoice, LsCentralSync
 from .sync import in_background, sync_invoices
 
 DISPATCH_ROLES = ('admin', 'warehouse', 'wms_dispatcher')
+SYNCS_PER_PAGE = 15
 SYNC_NOW_WAIT = 15      # seconds Sync now waits for the result before leaving it to run on
 
 
@@ -53,10 +55,14 @@ def status(request):
         ('Automatic sync', f'every {settings.LS_CENTRAL_SYNC_MINUTES:g} minutes'
                            if settings.LS_CENTRAL_SYNC_MINUTES else 'off'),
     ]
+    keep = request.GET.copy()
+    keep.pop('sync_page', None)
     return render(request, 'ls_central/status.html', {
         'rows': rows,
         'missing': missing_settings(),
-        'syncs': LsCentralSync.objects.select_related('triggered_by')[:15],
+        'syncs': Paginator(LsCentralSync.objects.select_related('triggered_by'), SYNCS_PER_PAGE)
+                 .get_page(request.GET.get('sync_page')),
+        'sync_pager': {'param': 'sync_page', 'query': keep.urlencode()},
         'imported': LsCentralInvoice.objects.select_related('invoice')[:25],
     })
 

@@ -525,7 +525,20 @@ def _sync(user, days, client, force_pos):
         run.message = f'Unexpected error: {exc}'
     run.finished_at = timezone.now()
     with_retry(run.save)
+    try:
+        prune_syncs()
+    except DatabaseBusy:
+        pass    # tried again after the next sync
     return run
+
+
+SYNC_HISTORY = timedelta(days=7)    # the Recent syncs list keeps a week
+
+
+def prune_syncs():
+    """Delete sync records older than SYNC_HISTORY. Returns how many were deleted."""
+    old = LsCentralSync.objects.filter(started_at__lt=timezone.now() - SYNC_HISTORY)
+    return with_retry(old.delete)[0]
 
 
 def _pending_drafts(client):

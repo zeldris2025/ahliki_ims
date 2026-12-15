@@ -323,6 +323,21 @@ class ViewTests(TestCase):
         self.assertNotContains(resp, '>secret<')
         self.assertContains(resp, 'set (6 characters, hidden)')
 
+    def test_recent_syncs_are_paged(self):
+        from .models import LsCentralSync
+        for n in range(20):     # run 19 is the latest
+            run = LsCentralSync.objects.create(ok=True, message=f'run {n:02d} done')
+            LsCentralSync.objects.filter(pk=run.pk).update(
+                started_at=timezone.now() - timezone.timedelta(minutes=20 - n))
+        self.login('admin')
+        first = self.client.get(reverse('ls_central:status'))
+        self.assertContains(first, 'run 19 done')
+        self.assertNotContains(first, 'run 04 done')
+        self.assertContains(first, 'Page 1 / 2')
+        second = self.client.get(reverse('ls_central:status') + '?sync_page=2')
+        self.assertContains(second, 'run 04 done')
+        self.assertNotContains(second, 'run 19 done')
+
     def test_imported_invoice_pages_render_without_cashier_or_comment_author(self):
         self.login('wms_dispatcher')
         run = sync_invoices(client=FakeClient([ls_invoice(lines=[
@@ -673,6 +688,15 @@ class AutoPosTests(TestCase):
 
 @override_settings(**KEYS, LS_CENTRAL_IMPORT_POS=True, LS_CENTRAL_POS_MINUTES=30, LS_CENTRAL_SYNC_DAYS=0)
 class OneSyncAtATimeTests(TestCase):
+    def test_syncs_older_than_a_week_are_deleted(self):
+        from .models import LsCentralSync
+        old = LsCentralSync.objects.create(ok=True, message='last week')
+        LsCentralSync.objects.filter(pk=old.pk).update(started_at=timezone.now() - timezone.timedelta(days=8))
+        recent = LsCentralSync.objects.create(ok=True, message='yesterday')
+        LsCentralSync.objects.filter(pk=recent.pk).update(started_at=timezone.now() - timezone.timedelta(days=1))
+        run = sync_invoices(client=StoresAndBackOffice([ls_invoice()]))
+        self.assertEqual(set(LsCentralSync.objects.values_list('pk', flat=True)), {recent.pk, run.pk})
+
     def test_a_second_sync_waits_for_the_first(self):
         from . import sync as sync_module
         with sync_module._running:      # a sync is running in this process
