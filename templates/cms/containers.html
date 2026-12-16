@@ -101,7 +101,7 @@
       </tr></thead>
       <tbody>
       {% for c in page.object_list %}
-        <tr>
+        <tr class="cms-row-link" data-href="{% url 'cms_container_edit' c.pk %}?next={{ request.get_full_path|urlencode }}" title="Open {{ c.code }} to edit">
           <td><input type="checkbox" class="cms-check row-check" name="ids" value="{{ c.pk }}" form="bulkForm" aria-label="Select {{ c.code }}"></td>
           <td><a class="cms-code" href="{% url 'cms_container_edit' c.pk %}?next={{ request.get_full_path|urlencode }}">{{ c.code }}</a>
             {% if c.description %}<div class="cms-sub">{{ c.description|truncatechars:48 }}</div>{% endif %}</td>
@@ -206,6 +206,19 @@
   checks.forEach(c => c.addEventListener('change', sync));
   if (all) all.addEventListener('change', () => { checks.forEach(c => c.checked = all.checked); sync(); });
   window.cmsClearSelection = () => { checks.forEach(c => c.checked = false); sync(); };
+  // A click anywhere on a row opens the container to edit; its links, buttons and tick box keep their own job.
+  // Ctrl/Cmd-click or a middle click opens it in a new tab. Selecting text does not open it.
+  function openRow(e) {
+    const row = e.target.closest('tr.cms-row-link');
+    if (!row || e.target.closest('a, button, input, select, label, textarea')) return;
+    if (e.type === 'click' && String(window.getSelection())) return;
+    if (e.button === 1 || e.ctrlKey || e.metaKey) window.open(row.dataset.href, '_blank');
+    else if (e.button === 0) location.href = row.dataset.href;
+  }
+  document.querySelectorAll('tr.cms-row-link').forEach(row => {
+    row.addEventListener('click', openRow);
+    row.addEventListener('auxclick', openRow);
+  });
   // "/" focuses search.
   document.addEventListener('keydown', e => {
     if (e.key === '/' && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) {

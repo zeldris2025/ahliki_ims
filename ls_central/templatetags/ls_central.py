@@ -4,7 +4,7 @@ from django import template
 
 from ..client import is_configured
 from ..models import LsCentralInvoice, LsCentralSync
-from ..views import is_ls_admin
+from ..views import is_ls_admin, latest_import
 
 register = template.Library()
 
@@ -39,6 +39,7 @@ def ls_central_bar(context):
     return {
         'configured': is_configured(),
         'last': LsCentralSync.objects.first(),
+        'latest': latest_import(),
         'request': request,
         'csrf_token': context.get('csrf_token'),
         'can_configure': bool(request) and is_ls_admin(request.user),

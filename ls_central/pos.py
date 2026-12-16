@@ -159,7 +159,7 @@ def pos_newest_first(doc):
 
 def save_invoices(docs, matcher=None, limit=None):
     """Put POS invoices into Pending Dispatch, newest first, at most `limit` (default
-    LS_CENTRAL_IMPORT_BATCH; the rest on the next call). Safe to repeat. Returns how many were added."""
+    LS_CENTRAL_IMPORT_BATCH; the rest on the next call; 0 for all). Safe to repeat. Returns how many were added."""
     matcher = matcher or ProductMatcher()
     limit = settings.LS_CENTRAL_IMPORT_BATCH if limit is None else limit
     new = sorted(not_yet_imported(docs), key=pos_newest_first, reverse=True)
@@ -187,12 +187,12 @@ def _imported(numbers):
     return sum(LsCentralInvoice.objects.filter(ls_id__in=ids[i:i + 500]).count() for i in range(0, len(ids), 500))
 
 
-def sync_pos(client, matcher=None, force=False):
+def sync_pos(client, matcher=None, force=False, limit=None):
     """Import today's batch of store sales: the newest day the stores have posted. Returns how many.
 
     Sales are posted the next working morning, so that is yesterday, or Saturday on a Monday. Only
     the days since are asked (a light query each); older days are left to import_pos_invoices.
-    Runs at most every LS_CENTRAL_POS_MINUTES unless `force` (Sync now).
+    Runs at most every LS_CENTRAL_POS_MINUTES unless `force` (Sync now). `limit` as in save_invoices.
     """
     if not settings.LS_CENTRAL_IMPORT_POS:
         return 0
@@ -210,7 +210,7 @@ def sync_pos(client, matcher=None, force=False):
         numbers = posted_numbers(client, day)
         imported = _imported(numbers)
         if imported < len(numbers):
-            added += save_invoices(pos_invoices(client, day), matcher or ProductMatcher())
+            added += save_invoices(pos_invoices(client, day), matcher or ProductMatcher(), limit)
             imported = _imported(numbers)
         with_retry(LsCentralPosDay.objects.update_or_create, day=day, defaults={
             'posted': len(numbers), 'imported': imported, 'checked_at': now,

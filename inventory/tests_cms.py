@@ -46,6 +46,11 @@ class CmsTests(TestCase):
             self.assertEqual(self.client.get(reverse(name, args=args)).status_code, 200, name)
         self.assertContains(self.client.get(reverse('cms_containers') + '?q=sione'), 'SWLU1234567')
 
+    def test_each_container_row_opens_its_edit_page(self):
+        c = self._container()
+        resp = self.client.get(reverse('cms_containers'))
+        self.assertContains(resp, f'class="cms-row-link" data-href="{reverse("cms_container_edit", args=[c.pk])}?next=')
+
     def test_add_container_and_reject_duplicate_in_yard(self):
         data = {'code': ' swlu 1234567 ', 'yard': self.hq.pk, 'status': 'full', 'owner': self.swire.pk,
                 'arrival_date': self.today.isoformat(), 'driver': 'Sione'}

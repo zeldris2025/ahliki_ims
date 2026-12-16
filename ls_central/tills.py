@@ -152,12 +152,14 @@ def till_sales(client, day, only_new=True, limit=None):
     return docs
 
 
-def sync_tills(client, matcher=None):
-    """Import today's till sales that are not in the IMS yet. Returns how many were added."""
+def sync_tills(client, matcher=None, limit=None):
+    """Import today's till sales that are not in the IMS yet, the latest first: at most `limit`
+    (default LS_CENTRAL_IMPORT_BATCH; 0 for all of them). Returns how many were added."""
     if not settings.LS_CENTRAL_IMPORT_POS:
         return 0
-    docs = till_sales(client, timezone.localdate(), limit=settings.LS_CENTRAL_IMPORT_BATCH)
-    return save_invoices(docs, matcher) if docs else 0
+    limit = settings.LS_CENTRAL_IMPORT_BATCH if limit is None else limit
+    docs = till_sales(client, timezone.localdate(), limit=limit or None)
+    return save_invoices(docs, matcher, limit=limit) if docs else 0
 
 
 def fill_receipt_numbers(client, days=MAX_DAYS):

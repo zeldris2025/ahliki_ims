@@ -2,6 +2,8 @@ from django.conf import settings
 from django.core.paginator import Paginator
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db.models import Max
+from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
@@ -71,8 +73,10 @@ def status(request):
 @role_required(*DISPATCH_ROLES)
 @require_POST
 def sync_now(request):
-    # Runs beside the page: the day's store batch can take a minute, and the page shouldn't wait.
-    state, run = in_background(sync_invoices, wait=SYNC_NOW_WAIT, user=request.user, force_pos=True)
+    # Everything for today in one go (invoices, drafts, till receipts), not the automatic sync's batch.
+    # Runs beside the page: a whole day can take a minute or two, and the page shouldn't wait.
+    state, run = in_background(sync_invoices, wait=SYNC_NOW_WAIT, user=request.user, force_pos=True,
+                               everything=True)
     if state == 'busy':
         messages.info(request, 'LS Central: a sync is already running. New invoices appear here when it '
                                'finishes. Refresh the page in a minute.')
@@ -98,3 +102,14 @@ def test_connection(request):
         messages.success(request, f'Connected to LS Central. Companies: {", ".join(names)}. '
                                   f'Using company id {company_id}.')
     return redirect('ls_central:status')
+
+
+@login_required
+@role_required(*DISPATCH_ROLES)
+def latest(request):
+    """The newest imported invoice, so an open dispatch page can reload itself when a sync brings more."""
+    return JsonResponse({'latest': latest_import()})
+
+
+def latest_import():
+    return LsCentralInvoice.objects.aggregate(n=Max('pk'))['n'] or 0

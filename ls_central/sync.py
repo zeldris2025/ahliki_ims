@@ -7,11 +7,18 @@ the LS Central record and listed in a dispatch comment so nothing goes missing s
 """
 import logging
 import re
+import tempfile
 import threading
 import time
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from pathlib import Path
+
+try:
+    import fcntl     # Linux: the lock shared by the worker processes
+except ImportError:  # Windows (runserver, tests)
+    fcntl = None
 
 from django.conf import settings
 from django.db import IntegrityError, OperationalError, close_old_connections, transaction
@@ -386,28 +393,90 @@ def with_retry(func, *args, **kwargs):
     raise DatabaseBusy('The database stayed busy')
 
 
-# One sync at a time in this process; another process sees the unfinished LsCentralSync row.
+# One sync at a time: a thread lock in this process, and a lock file shared by the server's worker
+# processes (Linux, i.e. Docker/Azure). The operating system frees the file lock when its process
+# dies, so a sync cut short by a restart never blocks the next one. Where file locks are not
+# available, an unfinished LsCentralSync row younger than STALE_RUN counts as running.
 _running = threading.Lock()
-STALE_RUN = timedelta(minutes=15)       # an unfinished run older than this crashed
+STALE_RUN = timedelta(minutes=15)
+LOCK_FILE = Path(tempfile.gettempdir()) / 'ahliki-ls-central-sync.lock'
+INTERRUPTED = 'Stopped part-way: the IMS was shut down or restarted during this sync. The next sync carries on.'
+
+
+class _ProcessLock:
+    """Non-blocking exclusive lock on LOCK_FILE; a no-op where fcntl is missing (Windows)."""
+
+    def __init__(self):
+        self.file = None
+
+    def acquire(self):
+        if fcntl is None:
+            return True
+        self.file = open(LOCK_FILE, 'a')
+        try:
+            fcntl.flock(self.file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except OSError:
+            self.file.close()
+            self.file = None
+            return False
+
+    def release(self):
+        if self.file:
+            fcntl.flock(self.file, fcntl.LOCK_UN)
+            self.file.close()
+            self.file = None
+
+    @staticmethod
+    def held_elsewhere():
+        if fcntl is None:
+            return False
+        with open(LOCK_FILE, 'a') as f:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                return True
+            fcntl.flock(f, fcntl.LOCK_UN)
+            return False
+
+
+def _unfinished():
+    return LsCentralSync.objects.filter(finished_at__isnull=True, started_at__gte=timezone.now() - STALE_RUN)
 
 
 def sync_running():
-    return _running.locked() or LsCentralSync.objects.filter(
-        finished_at__isnull=True, started_at__gte=timezone.now() - STALE_RUN).exists()
+    if _running.locked():
+        return True
+    if fcntl is not None:
+        return _ProcessLock.held_elsewhere()
+    return _unfinished().exists()
 
 
-def sync_invoices(user=None, days=None, client=None, force_pos=False):
+def close_interrupted_runs():
+    """Mark runs whose process died part-way as stopped. Only safe while holding the sync lock."""
+    return LsCentralSync.objects.filter(finished_at__isnull=True).update(
+        finished_at=timezone.now(), ok=False, message=INTERRUPTED)
+
+
+def sync_invoices(user=None, days=None, client=None, force_pos=False, everything=False):
     """Import new LS Central invoices: back-office ones and store (POS) sales. Returns the
     LsCentralSync record of the run, or None when another sync is still running (two at once
-    would only fight over the database). `force_pos` checks the stores now, not on their timer."""
+    would only fight over the database). `force_pos` checks the stores now, not on their timer.
+    `everything` (Sync now) imports all of the day's invoices, drafts and till sales in one go,
+    instead of LS_CENTRAL_IMPORT_BATCH a run."""
     if not _running.acquire(blocking=False):
         return None
+    process_lock = _ProcessLock()
     try:
-        if LsCentralSync.objects.filter(finished_at__isnull=True,
-                                        started_at__gte=timezone.now() - STALE_RUN).exists():
+        if not process_lock.acquire():
+            return None     # another worker process is syncing
+        if fcntl is not None:
+            with_retry(close_interrupted_runs)  # we hold the lock, so an unfinished run is a dead one
+        elif _unfinished().exists():
             return None
-        return _sync(user, days, client, force_pos)
+        return _sync(user, days, client, force_pos, everything)
     finally:
+        process_lock.release()
         _running.release()
 
 
@@ -436,11 +505,11 @@ def in_background(sync, wait=20, **kwargs):
     return ('done', run) if run is not None else ('busy', None)
 
 
-def _sync(user, days, client, force_pos):
+def _sync(user, days, client, force_pos, everything=False):
     run = LsCentralSync.objects.create(triggered_by=user if user and user.is_authenticated else None)
     days = settings.LS_CENTRAL_SYNC_DAYS if days is None else days
     errors, rematched, from_stores = [], 0, 0
-    batch, started, waiting = settings.LS_CENTRAL_IMPORT_BATCH, 0, 0
+    batch, started, waiting = 0 if everything else settings.LS_CENTRAL_IMPORT_BATCH, 0, 0
     try:
         client = client or LsCentralClient.from_settings()
         matcher = ProductMatcher(client)
@@ -486,11 +555,11 @@ def _sync(user, days, client, force_pos):
             from .pos import sync_pos
             from .tills import sync_tills
             try:
-                from_stores = sync_pos(client, matcher, force=force_pos)
+                from_stores = sync_pos(client, matcher, force=force_pos, limit=0 if everything else None)
             except LsCentralError as exc:
                 errors.append(f'Store (POS) invoices: {exc}')
             try:    # today's sales, before their statements are posted
-                from_stores += sync_tills(client, matcher)
+                from_stores += sync_tills(client, matcher, limit=0 if everything else None)
             except LsCentralError as exc:
                 errors.append(f"Today's till sales: {exc}")
             run.imported += from_stores

@@ -264,6 +264,15 @@ class SyncTests(TestCase):
         self.assertEqual(Invoice.objects.count(), 6)
         self.assertEqual(run.resume_after, '')
 
+    @override_settings(LS_CENTRAL_IMPORT_BATCH=2)
+    def test_sync_now_pulls_the_whole_day_in_one_go(self):
+        docs = [ls_invoice(number=str(n)) for n in range(106001, 106006)]
+        docs.append(ls_invoice(number='SI-1001', status='Draft', id='draft-1'))
+        run = sync_invoices(client=FakeClient(docs), everything=True)
+        self.assertEqual(run.imported, 6)       # every invoice and the draft, not 2
+        self.assertNotIn('waiting', run.message)
+        self.assertEqual(run.resume_after, '')
+
     def test_first_sync_does_not_import_history(self):
         sync_invoices(client=FakeClient([ls_invoice(number='106100', invoiceDate='2020-01-31')]))
         self.assertFalse(Invoice.objects.exists())
@@ -322,6 +331,16 @@ class ViewTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertNotContains(resp, '>secret<')
         self.assertContains(resp, 'set (6 characters, hidden)')
+
+    def test_dispatch_page_knows_when_new_invoices_arrive(self):
+        self.login('wms_dispatcher')
+        url = reverse('ls_central:latest')
+        self.assertEqual(self.client.get(url).json(), {'latest': 0})
+        self.assertContains(self.client.get(reverse('warehouse_dispatch_list')), 'data-latest="0"')
+        sync_invoices(client=FakeClient([ls_invoice()]))
+        newest = LsCentralInvoice.objects.get().pk
+        self.assertEqual(self.client.get(url).json(), {'latest': newest})
+        self.assertContains(self.client.get(reverse('warehouse_dispatch_list')), f'data-latest="{newest}"')
 
     def test_recent_syncs_are_paged(self):
         from .models import LsCentralSync
@@ -684,10 +703,37 @@ class AutoPosTests(TestCase):
             sync.return_value = mock.Mock(ok=True, message='done')
             self.client.post(reverse('ls_central:sync'))
         self.assertTrue(sync.call_args.kwargs['force_pos'])
+        self.assertTrue(sync.call_args.kwargs['everything'])
 
 
 @override_settings(**KEYS, LS_CENTRAL_IMPORT_POS=True, LS_CENTRAL_POS_MINUTES=30, LS_CENTRAL_SYNC_DAYS=0)
 class OneSyncAtATimeTests(TestCase):
+    def test_with_a_shared_lock_a_run_cut_short_by_a_restart_does_not_block(self):
+        from . import sync as sync_module
+        from .models import LsCentralSync
+
+        class FakeFcntl:        # the Linux file lock, held by another worker when `busy`
+            LOCK_EX, LOCK_NB, LOCK_UN = 2, 4, 8
+            busy = False
+
+            def flock(self, f, op):
+                if op & self.LOCK_EX and self.busy:
+                    raise BlockingIOError
+
+        fake = FakeFcntl()
+        dead = LsCentralSync.objects.create()       # its process was stopped part-way, a minute ago
+        with mock.patch.object(sync_module, 'fcntl', fake):
+            fake.busy = True
+            self.assertTrue(sync_module.sync_running())
+            self.assertIsNone(sync_invoices(client=StoresAndBackOffice([ls_invoice()])))
+            fake.busy = False
+            self.assertFalse(sync_module.sync_running())
+            run = sync_invoices(client=StoresAndBackOffice([ls_invoice()]))
+        self.assertTrue(run.ok, run.message)
+        dead.refresh_from_db()
+        self.assertEqual((dead.ok, dead.message), (False, sync_module.INTERRUPTED))
+        self.assertIsNotNone(dead.finished_at)
+
     def test_syncs_older_than_a_week_are_deleted(self):
         from .models import LsCentralSync
         old = LsCentralSync.objects.create(ok=True, message='last week')
@@ -1008,6 +1054,13 @@ class TillTests(TestCase):
         run = sync_invoices(client=TillsAndBackOffice())
         self.assertTrue(run.ok, run.message)
         self.assertIn('2 new invoices imported (2 from the store tills)', run.message)
+
+    @override_settings(LS_CENTRAL_IMPORT_BATCH=1)
+    def test_automatic_sync_takes_a_batch_and_sync_now_takes_every_sale(self):
+        self.assertEqual(self.sync(), 1)
+        from .tills import sync_tills
+        self.assertEqual(sync_tills(FakeTills(), limit=0), 1)      # the other sale of the day
+        self.assertEqual(Invoice.objects.count(), 2)
 
     def test_latest_sale_comes_first_whichever_till_rang_it_up(self):
         """VAI03 counts far higher than HDQ08, but HDQ08's sale is the later one, so it goes first."""

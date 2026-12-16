@@ -1,4 +1,4 @@
-<div class="card" style="margin-bottom:16px">
+<div class="card" style="margin-bottom:16px" id="lsBar" data-latest="{{ latest }}" data-check="{% url 'ls_central:latest' %}">
   <div class="card-body" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 16px">
     <div style="font-size:13px;color:var(--gray-600)">
       <strong style="color:var(--gray-900)">LS Central invoices</strong>
@@ -27,3 +27,40 @@
     </div>
   </div>
 </div>
+{% if configured %}
+<div id="lsNew" role="status" aria-live="polite" hidden
+     style="position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:60;background:var(--gray-900);color:#fff;
+            padding:10px 16px;border-radius:999px;font-size:13px;box-shadow:0 6px 20px rgba(0,0,0,.25);display:flex;gap:10px;align-items:center">
+  <span>New invoices from LS Central</span>
+  <a href="" style="color:#fff;font-weight:600;text-decoration:underline">Refresh</a>
+</div>
+<script>
+// Reloads the page when a sync brings new invoices (checks every 20 s; the sync runs every few minutes).
+// While someone is typing or has ticked items, it waits and shows a "Refresh" note instead of reloading under them.
+(function () {
+  const bar = document.getElementById('lsBar'), note = document.getElementById('lsNew');
+  if (!bar) return;
+  let shown = Number(bar.dataset.latest) || 0, waiting = false;
+  const busy = () => {
+    const el = document.activeElement;
+    return (el && /INPUT|TEXTAREA|SELECT/.test(el.tagName) && el.type !== 'submit')
+      || document.querySelector('input[type=checkbox]:checked:not([data-keep-on-reload])')
+      || document.querySelector('.cms-modal.open, dialog[open]');
+  };
+  const reloadOrNote = () => { if (busy()) { note.hidden = false; waiting = true; } else location.reload(); };
+  async function check() {
+    if (document.hidden) return;
+    try {
+      const r = await fetch(bar.dataset.check, {headers: {'Accept': 'application/json'}, cache: 'no-store'});
+      if (!r.ok) return;
+      const {latest} = await r.json();
+      if (latest > shown) reloadOrNote();
+    } catch (e) { /* offline for a moment: try again next time */ }
+  }
+  setInterval(check, 20000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+  // Once they stop typing, a waiting refresh goes ahead.
+  document.addEventListener('focusout', () => setTimeout(() => { if (waiting && !busy()) location.reload(); }, 1500));
+})();
+</script>
+{% endif %}
