@@ -1126,3 +1126,71 @@ class TillTests(TestCase):
         self.assertContains(resp, 'HDQ-HDQ07-4769')
         self.assertContains(resp, 'Receipt 8830')
         self.assertNotContains(resp, 'HDQ-HDQ07-4770')
+
+
+class FakeTillFeed(FakeTills):
+    """The tills as the live watch sees them: each transaction carries LS Central's ReplicationCounter."""
+
+    def __init__(self, counters=None, extra=()):
+        super().__init__()
+        self.counters = counters or {4769: 101, 4770: 102, 4771: 103, 4772: 104}
+        self.extra = list(extra)
+
+    def analytics(self, name, params=None):
+        if name == 'lscTransactionHeaders' and 'ReplicationCounter' in (params or {}).get('$filter', ''):
+            after = int(params['$filter'].split('ReplicationCounter gt ')[1])
+            rows = [{**r, 'ReplicationCounter': self.counters[r['TransactionNo']]}
+                    for r in super().analytics(name, {}) if r['TransactionNo'] in self.counters] + self.extra
+            return [r for r in rows if r['ReplicationCounter'] > after]
+        return super().analytics(name, params)
+
+
+@override_settings(**KEYS, LS_CENTRAL_IMPORT_POS=True, LS_CENTRAL_WATCH_SECONDS=10)
+class LiveWatchTests(TestCase):
+    def test_a_new_till_sale_is_imported_on_the_next_check(self):
+        from .watch import check
+        counter, added = check(FakeTillFeed(), 100)
+        self.assertEqual((counter, added), (104, 2))    # not the voided sale or the refund
+        self.assertTrue(Invoice.objects.filter(invoice_number='HDQ-HDQ07-4769').exists())
+
+    def test_nothing_new_costs_one_small_query(self):
+        from .watch import check
+        client = FakeTillFeed()
+        self.assertEqual(check(client, 104), (104, 0))
+        self.assertEqual(client.calls, ['lscTransactionHeaders'])
+
+    def test_a_sale_changed_later_is_not_imported_twice(self):
+        from .watch import check
+        check(FakeTillFeed(), 100)
+        client = FakeTillFeed(counters={4769: 250})     # e.g. its statement was posted
+        self.assertEqual(check(client, 104), (250, 0))
+        self.assertNotIn('lscTransSalesEntries', client.calls)
+        self.assertEqual(Invoice.objects.count(), 2)
+
+    def test_old_sales_are_left_to_the_posted_statements(self):
+        from .watch import check
+        old = {**FakeTills().header(5000, 9000, -20), 'ReplicationCounter': 300,
+               'Date': (timezone.localdate() - timezone.timedelta(days=3)).isoformat()}
+        self.assertEqual(check(FakeTillFeed(counters={}, extra=[old]), 104), (300, 0))
+
+    def test_dispatch_bar_says_when_the_tills_are_live(self):
+        from . import watch
+        user = User.objects.create_user('disp', password='pw')
+        UserProfile.objects.update_or_create(user=user, defaults={'role': 'wms_dispatcher', 'sites': 'HDQ'})
+        self.client.force_login(user)
+        from .models import LsCentralSync
+        LsCentralSync.objects.create(ok=True, finished_at=timezone.now(), message='OK.')
+        with mock.patch.object(watch, 'is_live', return_value=True), \
+             mock.patch('ls_central.templatetags.ls_central.is_live', return_value=True):
+            body = self.client.get(reverse('warehouse_dispatch_list')).content.decode()
+        self.assertIn('Tills live', body)
+        self.assertIn('setInterval(check, 5000)', body)
+
+    def test_live_means_checked_in_the_last_minute(self):
+        from . import watch
+        watch.HEARTBEAT.touch()
+        now = watch.HEARTBEAT.stat().st_mtime
+        self.assertTrue(watch.is_live(now + 30))
+        self.assertFalse(watch.is_live(now + 120))
+        with override_settings(LS_CENTRAL_WATCH_SECONDS=0):
+            self.assertFalse(watch.is_live(now))

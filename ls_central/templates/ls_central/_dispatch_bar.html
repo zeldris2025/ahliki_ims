@@ -6,7 +6,8 @@
         — <span class="badge badge-amber">Not connected</span>
         {% if can_configure %}Add the keys in <code>ahliki_ims/ls_central_config.py</code>.{% endif %}
       {% elif last %}
-        — last sync {{ last.started_at|timesince }} ago:
+        {% if live %}— <span class="badge badge-green" title="New till sales come in within seconds">● Tills live</span>{% endif %}
+        — last full sync {{ last.started_at|timesince }} ago:
         {% if last.ok %}<span class="badge badge-green">OK</span>
         {% elif not last.finished_at and last.is_recent %}<span class="badge badge-blue">Running</span> importing now — refresh shortly
         {% else %}<span class="badge badge-red">Failed</span>{% endif %}
@@ -35,7 +36,7 @@
   <a href="" style="color:#fff;font-weight:600;text-decoration:underline">Refresh</a>
 </div>
 <script>
-// Reloads the page when a sync brings new invoices (checks every 20 s; the sync runs every few minutes).
+// Reloads the page when new invoices come in (checks every 5 s; till sales arrive within seconds).
 // While someone is typing or has ticked items, it waits and shows a "Refresh" note instead of reloading under them.
 (function () {
   const bar = document.getElementById('lsBar'), note = document.getElementById('lsNew');
@@ -57,7 +58,7 @@
       if (latest > shown) reloadOrNote();
     } catch (e) { /* offline for a moment: try again next time */ }
   }
-  setInterval(check, 20000);
+  setInterval(check, 5000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
   // Once they stop typing, a waiting refresh goes ahead.
   document.addEventListener('focusout', () => setTimeout(() => { if (waiting && !busy()) location.reload(); }, 1500));

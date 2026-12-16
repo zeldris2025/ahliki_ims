@@ -210,6 +210,9 @@ LS_CENTRAL_API_PATH = os.environ.get('LS_CENTRAL_API_PATH', 'api/v2.0')
 # Back-office invoices dated today only (0), plus any newer invoice number whatever its date.
 LS_CENTRAL_SYNC_DAYS = int(os.environ.get('LS_CENTRAL_SYNC_DAYS', 0))
 LS_CENTRAL_SYNC_MINUTES = float(os.environ.get('LS_CENTRAL_SYNC_MINUTES', 10))
+# Till sales are also watched live: every LS_CENTRAL_WATCH_SECONDS one tiny query asks LS Central for
+# transactions it received since the last check, and new sales are imported at once. 0 turns it off.
+LS_CENTRAL_WATCH_SECONDS = float(os.environ.get('LS_CENTRAL_WATCH_SECONDS', 10))
 # Each sync imports at most this many new invoices from each source (back office, tills, posted store
 # batch), newest first; the older ones follow on the next sync. 0 = no limit.
 LS_CENTRAL_IMPORT_BATCH = int(os.environ.get('LS_CENTRAL_IMPORT_BATCH', 50))

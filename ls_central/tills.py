@@ -15,7 +15,7 @@ Voided sales and refunds are not imported (the ledger import skips refunds too).
 import logging
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.conf import settings
@@ -144,6 +144,11 @@ def till_sales(client, day, only_new=True, limit=None):
         return []
     if limit:   # the latest sales first, by time of sale across all tills; the rest on the next sync
         headers = sorted(headers, key=sold_at, reverse=True)[:limit]
+    return sale_documents(client, headers, day)
+
+
+def sale_documents(client, headers, day):
+    """These till sales of `day`, with their lines, shaped like salesInvoices documents."""
     lines = _sale_lines(client, headers, day)
     names = client.customer_names(h.get('CustomerNo') for h in headers)
     docs = [_document(h, lines[(h['PosTerminalNo'], int(h['TransactionNo']))], names.get(h.get('CustomerNo'), ''))
@@ -160,6 +165,29 @@ def sync_tills(client, matcher=None, limit=None):
     limit = settings.LS_CENTRAL_IMPORT_BATCH if limit is None else limit
     docs = till_sales(client, timezone.localdate(), limit=limit or None)
     return save_invoices(docs, matcher, limit=limit) if docs else 0
+
+
+LIVE_DAYS = 1   # the watch imports sales from today and yesterday (a till that sent them late)
+
+
+def import_sales(client, headers, matcher=None):
+    """Import the finished sales among these transaction headers that are not in the IMS yet: all
+    of them, from today or yesterday (older ones come with their posted statement). Returns how many."""
+    if not settings.LS_CENTRAL_IMPORT_POS:
+        return 0
+    first = timezone.localdate() - timedelta(days=LIVE_DAYS)
+    sales = [h for h in headers if is_sale(h) and str(h.get('Date') or '') >= first.isoformat()]
+    if not sales:
+        return 0
+    new = {d['id'] for d in not_yet_imported([{'id': f'POS:{invoice_number(h)}'} for h in sales])}
+    by_day = defaultdict(list)
+    for h in sales:
+        if f'POS:{invoice_number(h)}' in new:
+            by_day[h['Date']].append(h)
+    docs = []
+    for day, found in by_day.items():
+        docs += sale_documents(client, found, date.fromisoformat(day))
+    return save_invoices(docs, matcher, limit=0) if docs else 0
 
 
 def fill_receipt_numbers(client, days=MAX_DAYS):

@@ -7,5 +7,6 @@ class LsCentralConfig(AppConfig):
     verbose_name = 'LS Central'
 
     def ready(self):
-        from . import auto_sync
+        from . import auto_sync, watch
         auto_sync.start()
+        watch.start()
