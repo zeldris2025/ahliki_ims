@@ -1,0 +1,10 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<p>This sends the report now to:</p>
+<ul>{% for address in schedule.recipient_list %}<li>{{ address }}</li>{% endfor %}</ul>
+<p>From <strong>{{ schedule.sender }}</strong>. The scheduled send still goes out at {{ schedule.send_time|time:"g:i A" }} as usual.</p>
+<form method="post">{% csrf_token %}
+  <input type="submit" value="Yes, send it now">
+  <a href="{% url 'admin:inventory_emailschedule_changelist' %}" class="button cancel-link">Cancel</a>
+</form>
+{% endblock %}

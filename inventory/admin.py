@@ -406,3 +406,112 @@ class CmsAuditLogAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+# ── Scheduled emails ──────────────────────────────────────────────────────────
+from django import forms  # noqa: E402
+from django.contrib import messages  # noqa: E402
+from django.core.validators import validate_email  # noqa: E402
+from django.http import HttpResponse  # noqa: E402
+from django.shortcuts import get_object_or_404, redirect  # noqa: E402
+from django.urls import path, reverse  # noqa: E402
+
+from .models import EmailSchedule  # noqa: E402
+
+
+class EmailScheduleForm(forms.ModelForm):
+    days = forms.MultipleChoiceField(choices=EmailSchedule.WEEKDAYS, widget=forms.CheckboxSelectMultiple,
+                                     help_text='The days it is sent.')
+
+    class Meta:
+        model = EmailSchedule
+        fields = ['name', 'enabled', 'recipients', 'sender', 'send_time', 'days', 'covers_days']
+        widgets = {'recipients': forms.Textarea(attrs={'rows': 4, 'placeholder': 'manager@ahliki.com\nbroker@ahliki.com'}),
+                   'send_time': forms.TimeInput(attrs={'type': 'time'}, format='%H:%M')}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.initial['days'] = (self.instance.day_list() if self.instance.pk
+                                else [v for v, _ in EmailSchedule.WEEKDAYS])
+
+    def clean_days(self):
+        return ','.join(sorted(self.cleaned_data['days']))
+
+    def clean_recipients(self):
+        addresses = EmailSchedule(recipients=self.cleaned_data['recipients']).recipient_list()
+        if not addresses:
+            raise forms.ValidationError('Add at least one email address.')
+        for address in addresses:
+            try:
+                validate_email(address)
+            except forms.ValidationError:
+                raise forms.ValidationError(f'"{address}" is not an email address.')
+        return '\n'.join(addresses)
+
+
+@admin.register(EmailSchedule)
+class EmailScheduleAdmin(admin.ModelAdmin):
+    form = EmailScheduleForm
+    list_display = ['name', 'enabled', 'send_time', 'days_display', 'recipient_count', 'last_sent_at', 'last_result',
+                    'buttons']
+    list_editable = ['enabled']
+    readonly_fields = ['last_sent_at', 'last_result']
+    actions = ['send_selected_now']
+    fieldsets = [
+        (None, {'fields': ['name', 'enabled', 'recipients', 'sender']}),
+        ('When', {'fields': ['send_time', 'days', 'covers_days']}),
+        ('Last sent', {'fields': ['last_sent_at', 'last_result']}),
+    ]
+
+    @admin.display(description='Recipients')
+    def recipient_count(self, obj):
+        return len(obj.recipient_list())
+
+    @admin.display(description='')
+    def buttons(self, obj):
+        return format_html('<a class="button" href="{}">Send now</a> <a class="button" href="{}" target="_blank">Preview</a>',
+                           reverse('admin:inventory_emailschedule_send', args=[obj.pk]),
+                           reverse('admin:inventory_emailschedule_preview', args=[obj.pk]))
+
+    def get_urls(self):
+        own = [
+            path('<int:pk>/send/', self.admin_site.admin_view(self.send_view), name='inventory_emailschedule_send'),
+            path('<int:pk>/preview/', self.admin_site.admin_view(self.preview_view),
+                 name='inventory_emailschedule_preview'),
+        ]
+        return own + super().get_urls()
+
+    def _send(self, request, schedule):
+        from .yard_report import send
+        try:
+            self.message_user(request, f'{schedule}: {send(schedule)}', messages.SUCCESS)
+        except Exception as exc:     # kept on the schedule by send()
+            self.message_user(request, f'{schedule}: sending failed — {exc}', messages.ERROR)
+
+    def send_view(self, request, pk):
+        """Asks first (GET), sends on POST."""
+        from django.template.response import TemplateResponse
+        schedule = get_object_or_404(EmailSchedule, pk=pk)
+        if not self.has_change_permission(request, schedule):
+            return redirect('admin:index')
+        if request.method == 'POST':
+            self._send(request, schedule)
+            return redirect('admin:inventory_emailschedule_changelist')
+        return TemplateResponse(request, 'admin/inventory/emailschedule/send_confirm.html', {
+            **self.admin_site.each_context(request), 'opts': self.model._meta, 'schedule': schedule,
+            'title': f'Send “{schedule}” now?'})
+
+    def preview_view(self, request, pk):
+        """The email as it would be sent now, in the browser (nothing is sent)."""
+        from .yard_report import build_message
+        schedule = get_object_or_404(EmailSchedule, pk=pk)
+        if not self.has_view_permission(request, schedule):
+            return redirect('admin:index')
+        message = build_message(schedule)
+        html = next(content for content, mimetype in message.alternatives if mimetype == 'text/html')
+        return HttpResponse(html)
+
+    @admin.action(description='Send the selected emails now')
+    def send_selected_now(self, request, queryset):
+        for schedule in queryset:
+            self._send(request, schedule)

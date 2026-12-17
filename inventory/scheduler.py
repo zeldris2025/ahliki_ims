@@ -19,7 +19,7 @@ from .auto_refresh import is_serving_process
 
 logger = logging.getLogger(__name__)
 
-CHECK_EVERY_SECONDS = 5 * 60
+CHECK_EVERY_SECONDS = 60   # scheduled emails go out within a minute of their time
 _started = False
 _lock = threading.Lock()
 
@@ -60,16 +60,29 @@ def run_once_today(job, func):
     return result
 
 
+def _scheduled_emails():
+    """(job, function) for each email schedule set up in the admin that is due today."""
+    from .models import EmailSchedule
+    from .yard_report import is_due_today, send
+    now = timezone.localtime()
+    return [(s.job, lambda s=s: send(s)) for s in EmailSchedule.objects.filter(enabled=True) if is_due_today(s, now)]
+
+
+def _run_job(job, func):
+    try:
+        result = run_once_today(job, func)
+        if result is not None:
+            logger.info('Scheduled job %s: %s', job, result)
+    except Exception:
+        logger.exception('Scheduled job %s failed; will retry in %s minutes', job, CHECK_EVERY_SECONDS // 60)
+
+
 def check():
     for job, at, func in _jobs():
-        if not is_due(at):
-            continue
-        try:
-            result = run_once_today(job, func)
-            if result is not None:
-                logger.info('Scheduled job %s: %s', job, result)
-        except Exception:
-            logger.exception('Scheduled job %s failed; will retry in %s minutes', job, CHECK_EVERY_SECONDS // 60)
+        if is_due(at):
+            _run_job(job, func)
+    for job, func in _scheduled_emails():
+        _run_job(job, func)
 
 
 def _run():
@@ -89,8 +102,9 @@ def _run():
 def start():
     global _started
     with _lock:
-        if _started or not is_serving_process() or not any(at for _, at, _ in _jobs()):
+        if _started or not is_serving_process():
             return
         _started = True
     threading.Thread(target=_run, name='daily-scheduler', daemon=True).start()
-    logger.info('Daily scheduler started: %s', ', '.join(f'{job} at {at}' for job, at, _ in _jobs() if at))
+    logger.info('Daily scheduler started: %s', ', '.join(
+        [f'{job} at {at}' for job, at, _ in _jobs() if at] + ['scheduled emails from the admin']))

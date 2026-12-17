@@ -1,0 +1,22 @@
+{% autoescape off %}{{ schedule.name }} — {{ now|date:"l j F Y" }}, {{ now|time:"g:i A" }}
+
+In yards {{ total }} · New {{ new|length }} · Returned {{ returned|length }} · Empties {{ empties|length }} · Overdue {{ overdue_total }}
+
+AT A GLANCE
+{% for p in points %}  • {{ p }}
+{% endfor %}{% if new %}  • New: {% for c in new|slice:list_max %}{{ c.code }} ({{ c.yard.code }}){% if not forloop.last %}, {% endif %}{% endfor %}{% if new_more %} and {{ new_more }} more{% endif %}
+{% endif %}{% if returned %}  • Returned: {% for r in returned|slice:list_max %}{{ r.container.code }}{% if not forloop.last %}, {% endif %}{% endfor %}{% if returned_more %} and {{ returned_more }} more{% endif %}
+{% endif %}
+CONTAINERS PER YARD
+{% for b in yard_chart %}  {{ b.label }}: {{ b.value }}
+{% endfor %}
+OVERDUE BY SHIPPING LINE
+{% for b in overdue_chart %}  {{ b.label }}: {{ b.value }}
+{% empty %}  Nothing overdue.
+{% endfor %}
+WHAT'S IN THE YARDS
+{% for p in status_mix %}  {{ p.label }}: {{ p.value }} ({{ p.percent }}%)
+{% endfor %}
+{% if links.cms %}Open the CMS: {{ links.cms }}
+{% endif %}The full list of containers is attached as a spreadsheet (CSV).
+{% endautoescape %}

@@ -1067,3 +1067,50 @@ class CmsAuditLog(models.Model):
 
     def delete(self, *args, **kwargs):
         raise PermissionError('The CMS audit log is read-only.')
+
+
+class EmailSchedule(models.Model):
+    """A container yard report emailed on a timetable, set up in the admin. The scheduler
+    (inventory/scheduler.py) sends each enabled schedule once on each of its days, at its time."""
+    DEFAULT_SENDER = 'agent@ahliki.com'
+    WEEKDAYS = [('0', 'Mon'), ('1', 'Tue'), ('2', 'Wed'), ('3', 'Thu'), ('4', 'Fri'), ('5', 'Sat'), ('6', 'Sun')]
+
+    name = models.CharField(max_length=100, default='Container yard report')
+    enabled = models.BooleanField(default=True)
+    recipients = models.TextField(help_text='Email addresses to send to: one per line, or separated by commas.')
+    sender = models.EmailField(default=DEFAULT_SENDER,
+                               help_text='Sent from this mailbox. It must be a mailbox in the Ah Liki Office 365.')
+    send_time = models.TimeField(default='07:00', help_text='Apia time.')
+    days = models.CharField(max_length=20, default='0,1,2,3,4,5,6', help_text='The days it is sent.')
+    covers_days = models.PositiveSmallIntegerField(
+        default=1, help_text='New and returned containers from the last this many days (1 = the last 24 hours).')
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_sent_at = models.DateTimeField(null=True, blank=True, editable=False)
+    last_result = models.CharField(max_length=255, blank=True, editable=False)
+
+    class Meta:
+        ordering = ['send_time', 'name']
+        verbose_name = 'scheduled email'
+        verbose_name_plural = 'scheduled emails'
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def job(self):
+        """Its name in ScheduledRun, so it is sent once a day."""
+        return f'email_schedule:{self.pk}'
+
+    def recipient_list(self):
+        import re
+        return [a for a in re.split(r'[\s,;]+', self.recipients or '') if a]
+
+    def day_list(self):
+        return [d for d in (self.days or '').split(',') if d]
+
+    def days_display(self):
+        picked = self.day_list()
+        if len(picked) == 7:
+            return 'Every day'
+        return ', '.join(label for value, label in self.WEEKDAYS if value in picked) or 'Never'
+    days_display.short_description = 'Days'
