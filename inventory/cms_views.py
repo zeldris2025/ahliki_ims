@@ -384,10 +384,13 @@ def container_import(request):
         del request.session[IMPORT_SESSION_KEY]
         cms_audit.record(request, 'imported',
                          f"Imported {filename or 'CSV file'}: {counts['created']} added, {counts['updated']} updated, "
+                         f"{counts['transferred']} transferred, "
                          f"{counts['returned']} returned, {counts['skipped']} skipped, {len(errors)} with errors",
                          label=filename, changes={k.capitalize(): ['', str(v)] for k, v in counts.items()},
                          source='CSV import')
         parts = [f"{counts['created']} added", f"{counts['updated']} updated"]
+        if counts['transferred']:
+            parts.append(f"{counts['transferred']} transferred")
         if counts['returned']:
             parts.append(f"{counts['returned']} marked returned")
         if counts['skipped']:
@@ -420,6 +423,7 @@ def container_import(request):
                 'new_count': sum(1 for r in rows if not r['existing_id']),
                 'update_count': sum(1 for r in rows if r['existing_id']),
                 'returned_count': sum(1 for r in rows if r['returned']),
+                'transfer_count': sum(1 for r in rows if r['transfer_to_id']),
             })
     return render(request, 'cms/import.html', context)
 
@@ -430,6 +434,7 @@ def container_import_template(request):
     import csv
     response = HttpResponse(content_type='text/csv')
     response['Content-Disposition'] = 'attachment; filename="containers_template.csv"'
+    response.write('\ufeff')   # BOM: Excel then reads the file as UTF-8 (the import strips it)
     writer = csv.writer(response)
     writer.writerow(cms_csv.COLUMNS)
     writer.writerows(cms_csv.SAMPLE_ROWS)

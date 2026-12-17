@@ -7,20 +7,26 @@ is already sitting in a yard is updated rather than duplicated.
 import csv
 import io
 import re
-from datetime import datetime
+from datetime import date, datetime
 
 from django.db import transaction
+from django.utils import timezone
 
 from .forms import normalise_container_code
 from .models import CmsContainer, ContainerReturn, ShippingLine, Yard
 
-COLUMNS = ['Container Code', 'Description', 'Yard', 'Status', 'Owned', 'Vessel Voyage', 'A/Date', 'Driver',
-           'Note', 'Returned']
+# What the export writes: one row per container as it stands.
+EXPORT_COLUMNS = ['Container Code', 'Description', 'Yard', 'Status', 'Owned', 'Vessel Voyage', 'A/Date', 'Driver',
+                  'Note', 'Returned']
+# The import template adds the transfer columns: fill Transfer To to move a container to another yard.
+# The move is saved as a transfer, the same as the Transfer button, so it shows in the container's history.
+COLUMNS = EXPORT_COLUMNS + ['Transfer To', 'Transfer Date']
 
 SAMPLE_ROWS = [
     ['SWLU1234567', "40' dry — rice and flour", 'HQ-ALW-VAI', 'FULL', 'SWIRE', 'Southern Lily 2441N',
-     '03/10/2026', 'Sione T.', 'Seal 448812', 'No'],
-    ['PFLU7654321', "20' reefer", 'MATAUTU', 'EMPTY', 'PFL', 'Capitaine Quiros 112', '28/09/2026', '', '', 'No'],
+     '03/10/2026', 'Sione T.', 'Seal 448812', 'No', '', ''],
+    ['PFLU7654321', "20' reefer", 'MATAUTU', 'EMPTY', 'PFL', 'Capitaine Quiros 112', '28/09/2026', '', '', 'No',
+     'PALISI', '05/10/2026'],
 ]
 
 # Normalised header → field. Headers are lower-cased with everything but letters/digits removed.
@@ -36,8 +42,13 @@ HEADER_ALIASES = {
     'driver': 'driver', 'deliveredby': 'driver', 'truckdriver': 'driver',
     'note': 'note', 'notes': 'note',
     'returned': 'returned',
+    'transferto': 'transfer_to', 'transfertoyard': 'transfer_to', 'transferyard': 'transfer_to',
+    'moveto': 'transfer_to', 'toyard': 'transfer_to',
+    'transferdate': 'transfer_date', 'transferreddate': 'transfer_date', 'movedate': 'transfer_date',
 }
 REQUIRED = ['code', 'yard', 'status', 'owner']
+# On an update, a blank cell in one of these leaves the value already recorded.
+OPTIONAL_FIELDS = {'description', 'vessel_voyage', 'arrival_date', 'note', 'driver'}
 
 # Samoa writes dates day-first.
 DATE_FORMATS = ['%Y-%m-%d', '%d/%m/%Y', '%d/%m/%y', '%d-%m-%Y', '%d-%m-%y', '%d.%m.%Y', '%d %b %Y',
@@ -67,7 +78,7 @@ def decode(raw_bytes):
     raise ImportError_('Could not read the file — save it from Excel as "CSV UTF-8".')
 
 
-def _parse_date(value):
+def _parse_date(value, label='A/Date'):
     value = value.strip()
     if not value:
         return None
@@ -76,41 +87,143 @@ def _parse_date(value):
             return datetime.strptime(value, fmt).date()
         except ValueError:
             continue
-    raise ValueError(f'A/Date "{value}" is not a date — use DD/MM/YYYY')
+    raise ValueError(f'{label} "{value}" is not a date — use DD/MM/YYYY')
 
 
-def parse(text):
-    """Return (rows, errors). rows: dicts ready for apply(); errors: (line, message)."""
-    reader = csv.reader(io.StringIO(text))
-    try:
-        header = next(reader)
-    except StopIteration:
-        raise ImportError_('The file is empty.')
-    fields = [HEADER_ALIASES.get(_key(h)) for h in header]
-    missing = [f for f in REQUIRED if f not in fields]
-    if missing:
-        names = {'code': 'Container Code', 'yard': 'Yard', 'status': 'Status', 'owner': 'Owned'}
-        raise ImportError_('Missing column(s): ' + ', '.join(names[m] for m in missing) +
-                           '. Download the template to see the expected headers.')
+# Yard names as people write them on the weekly list → yard code.
+YARD_ALIASES = {'hqvai': 'HQ-ALW-VAI', 'hq': 'HQ-ALW-VAI', 'hqalwvaitele': 'HQ-ALW-VAI',
+                'notyetreleased': 'WHARF', 'notyetrelease': 'WHARF', 'wharf': 'WHARF'}
 
+
+def _yard_finder():
     yards = {_key(y.code): y for y in Yard.objects.all()}
+
+    def find(value):
+        k = _key(value)
+        if not k:
+            return None
+        if k in yards:
+            return yards[k]
+        if k in YARD_ALIASES:
+            return yards.get(_key(YARD_ALIASES[k]))
+        if k.endswith('yard') and k[:-4] in yards:          # "PALISI YARD"
+            return yards[k[:-4]]
+        # "MATAUTU-UTA" → MATAUTU, "NSW" → NSW-TARO-PACKING: one yard whose code starts the name, or the other way
+        hits = [y for yk, y in yards.items() if k.startswith(yk) or yk.startswith(k)]
+        return hits[0] if len(hits) == 1 else None
+    return find
+
+
+def _owner_finder():
     owners = {}
     for line in ShippingLine.objects.all():
         owners[_key(line.name)] = line
         # "BBE/MSA" also matches a cell that just says BBE or MSA.
         for part in re.split(r'[/,&]', line.name):
             owners.setdefault(_key(part), line)
-    statuses = {_key(label): value for value, label in CmsContainer.STATUS_CHOICES}
-    active = {c.code: c for c in CmsContainer.objects.filter(returned=False)}
 
-    rows, errors, seen = [], [], {}
-    for line_no, cells in enumerate(reader, start=2):
+    def find(value):
+        for candidate in [value, re.sub(r'(?i)^\s*own(ed)?\s*(by)?\s*', '', value or '')] + \
+                re.split(r'[/,&]', value or ''):
+            line = owners.get(_key(candidate))
+            if line:
+                return line
+        return None
+    return find
+
+
+def _read_template(table):
+    """The import template: one header row, one container per row."""
+    fields = [HEADER_ALIASES.get(_key(h)) for h in table[0]]
+    missing = [f for f in REQUIRED if f not in fields]
+    if missing:
+        names = {'code': 'Container Code', 'yard': 'Yard', 'status': 'Status', 'owner': 'Owned'}
+        raise ImportError_('Missing column(s): ' + ', '.join(names[m] for m in missing) +
+                           '. Download the template to see the expected headers.')
+    for line_no, cells in enumerate(table[1:], start=2):
         if not any(c.strip() for c in cells):
             continue
         raw = {}
         for field, cell in zip(fields, cells):
             if field and field not in raw:
                 raw[field] = cell.strip()
+        yield line_no, raw
+
+
+def _is_weekly_list(table):
+    """The weekly container list: a section per yard, each under a 'Containers … *Location*' header row."""
+    return any(_key(r[1] if len(r) > 1 else '') == 'containers' and any(_key(c) == 'location' for c in r)
+               for r in table[:20])
+
+
+def _read_weekly_list(table):
+    """The weekly container list (Full Container List Wk …). Each yard section has two header rows:
+        ' ,HQ ALW VAITELE,,Shipping,Vessels,Vessel,,,,Start,End ,TRANSFER,RETURN,DRIVER'
+        ' ,Containers,Descriptions,Owned,Voyage,A/DATE,,,*Location*,*Status*,*Status*,YARD,DATE'
+    then one container per row. The cell after A/DATE is a working note (Need, MT, Transfer…).
+    End status wins over Start status. TRANSFER YARD moves the box; the DATE beside it is the
+    transfer date, or, with no transfer yard, the date it was returned to the wharf.
+    The HQ section also has an 'EMPTIES RETURNED' block on the right: Container, Description, Owned,
+    Voyage, A/Date, Location, Start, End, Transfer yard, Date, Driver. A row there that ends EMPTY
+    (and is not being transferred) is marked returned."""
+    left = right = None
+    for i, cells in enumerate(table):
+        cells = cells + [''] * 30
+        keys = [_key(c) for c in cells]
+        if keys[1] == 'containers' and 'location' in keys:
+            statuses = [j for j, k in enumerate(keys) if k == 'status']
+            above = [_key(c) for c in (table[i - 1] + [''] * 30)] if i else [''] * 30
+            col = {'code': 1, 'description': keys.index('descriptions') if 'descriptions' in keys else 2,
+                   'owner': keys.index('owned') if 'owned' in keys else 3,
+                   'vessel_voyage': keys.index('voyage') if 'voyage' in keys else 4,
+                   'arrival_date': keys.index('adate') if 'adate' in keys else 5,
+                   'yard': keys.index('location'),
+                   'start': statuses[0] if statuses else 9, 'end': statuses[1] if len(statuses) > 1 else 10}
+            col['note'] = col['arrival_date'] + 1
+            col['transfer_to'] = keys.index('yard') if 'yard' in keys else col['end'] + 1
+            col['date'] = col['transfer_to'] + 1
+            col['driver'] = above.index('driver') if 'driver' in above else col['date'] + 1
+            left = col
+            title = next((j for j, k in enumerate(above) if k.startswith('emptiesreturned')), None)
+            right = None
+            if title is not None:
+                c = title - 1   # the container number sits one column left of the block's title
+                right = dict(zip(['code', 'description', 'owner', 'vessel_voyage', 'arrival_date', 'yard', 'start',
+                                  'end', 'transfer_to', 'date', 'driver'], range(c, c + 11)))
+            continue
+        if left is None or ('shipping' in keys and 'vessels' in keys):
+            continue   # before the first section, or a yard's title row ("Palisi Yard, Shipping, Vessels…")
+        for block, col in (('', left), (' (empties returned)', right)):
+            if not col or not cells[col['code']].strip():
+                continue
+            raw = {f: cells[j].strip() for f, j in col.items()}
+            if not re.search(r'\d', raw['code']) and not (raw['owner'] or raw['yard'] or raw['start'] or raw['end']):
+                continue   # a side note beside the list ("PicNic Ham", "Friday"), not a container
+            raw['status'] = raw.pop('end') or raw.pop('start')
+            raw.pop('start', None)
+            when = raw.pop('date')
+            if raw['transfer_to']:
+                raw['transfer_date'] = when
+            elif when or (block and _key(raw['status']) == 'empty'):
+                raw['returned'] = 'yes'
+                raw['returned_date'] = when
+            yield f'{i + 1}{block}', raw
+
+
+def parse(text):
+    """Return (rows, errors). rows: dicts ready for apply(); errors: (line, message).
+    Reads the import template, or the weekly container list exactly as it is kept in Excel."""
+    table = list(csv.reader(io.StringIO(text)))
+    if not table:
+        raise ImportError_('The file is empty.')
+    source = _read_weekly_list(table) if _is_weekly_list(table) else _read_template(table)
+
+    find_yard, find_owner = _yard_finder(), _owner_finder()
+    statuses = {_key(label): value for value, label in CmsContainer.STATUS_CHOICES}
+    active = {c.code: c for c in CmsContainer.objects.filter(returned=False).select_related('yard')}
+
+    rows, errors, seen = [], [], {}
+    for line_no, raw in source:
         problems = []
 
         code = normalise_container_code(raw.get('code', ''))
@@ -118,34 +231,63 @@ def parse(text):
             problems.append('Container Code is blank')
         elif len(code) > 20:
             problems.append(f'Container Code "{code}" is longer than 20 characters')
+        elif not re.search(r'\d', code):
+            problems.append(f'"{code}" is not a container number')
         elif code in seen:
             problems.append(f'{code} is also on line {seen[code]}')
 
-        yard = yards.get(_key(raw.get('yard')))
+        yard = find_yard(raw.get('yard'))
         if not yard:
             problems.append(f'Yard "{raw.get("yard", "")}" is not one of the yards' if raw.get('yard')
                             else 'Yard is blank')
         status = statuses.get(_key(raw.get('status')))
         if not status:
             problems.append(f'Status "{raw.get("status", "")}" must be FULL, STORAGE or EMPTY')
-        owner = owners.get(_key(raw.get('owner')))
+        owner = find_owner(raw.get('owner'))
         if not owner:
             problems.append(f'Owned "{raw.get("owner", "")}" is not a shipping line — add it on the Shipping page first'
                             if raw.get('owner') else 'Owned is blank')
+        arrival_raw = raw.get('arrival_date', '')
         try:
-            arrival = _parse_date(raw.get('arrival_date', ''))
+            # A cell with no digits ("OWN ALW", " ") is not a date: treat it as blank.
+            arrival = _parse_date(arrival_raw if re.search(r'\d', arrival_raw) else '')
         except ValueError as e:
             arrival = None
             problems.append(str(e))
         returned_raw = raw.get('returned', '').strip().lower()
         if returned_raw not in YES | NO:
             problems.append(f'Returned "{raw.get("returned")}" must be Yes or No')
+        try:
+            returned_date = _parse_date(raw.get('returned_date', ''), 'Return date')
+        except ValueError as e:
+            returned_date = None
+            problems.append(str(e))
+        transfer_to = None
+        if raw.get('transfer_to'):
+            transfer_to = find_yard(raw['transfer_to'])
+            if not transfer_to:
+                problems.append(f'Transfer To "{raw["transfer_to"]}" is not one of the yards')
+            elif returned_raw in YES:
+                problems.append('A returned container cannot be transferred — clear Transfer To or Returned')
+        try:
+            transfer_date = _parse_date(raw.get('transfer_date', ''), 'Transfer Date')
+        except ValueError as e:
+            transfer_date = None
+            problems.append(str(e))
+        if transfer_date and not raw.get('transfer_to'):
+            problems.append('Transfer Date is filled but Transfer To is blank')
 
         if problems:
             errors.append((line_no, '; '.join(problems)))
             continue
         seen[code] = line_no
         existing = active.get(code)
+        if transfer_to and transfer_to.pk == yard.pk:
+            transfer_to = None   # already going to that yard: nothing to move
+        # Where the container will be after the import, and the move that gets it there (if any).
+        from_yard = existing.yard if existing else yard
+        to_yard = transfer_to or yard
+        moves = to_yard.pk != from_yard.pk
         rows.append({
             'line': line_no,
             'code': code,
@@ -158,7 +300,12 @@ def parse(text):
             'driver': raw.get('driver', '')[:120],
             'note': raw.get('note', ''),
             'returned': returned_raw in YES,
+            'returned_date': returned_date.isoformat() if returned_date else '',
             'existing_id': existing.pk if existing else None,
+            'transfer_from': from_yard.code if moves else '',
+            'transfer_to_id': to_yard.pk if moves else None,
+            'transfer_to': to_yard.code if moves else '',
+            'transfer_date': transfer_date.isoformat() if transfer_date else '',
         })
     return rows, errors
 
@@ -168,10 +315,10 @@ def apply(rows, user, request=None, filename=''):
     """Write parsed rows. Returns counts of created / updated / returned / skipped."""
     from . import cms_audit
     source = f'CSV import {filename}'.strip()
-    counts = {'created': 0, 'updated': 0, 'returned': 0, 'skipped': 0}
+    counts = {'created': 0, 'updated': 0, 'transferred': 0, 'returned': 0, 'skipped': 0}
     for row in rows:
         values = {
-            'description': row['description'], 'yard_id': row['yard_id'], 'status': row['status'],
+            'description': row['description'], 'status': row['status'],
             'owner_id': row['owner_id'], 'vessel_voyage': row['vessel_voyage'],
             'arrival_date': row['arrival_date'] or None, 'note': row['note'],
             'driver': row.get('driver', ''),
@@ -180,7 +327,10 @@ def apply(rows, user, request=None, filename=''):
         if container:
             before = cms_audit.snapshot(container)
             for k, v in values.items():
+                if v in ('', None) and k in OPTIONAL_FIELDS:
+                    continue   # a blank optional cell leaves what is already recorded
                 setattr(container, k, v)
+            # The yard only changes through a transfer below, so the move is recorded.
             container.save()
             counts['updated'] += 1
             changes = cms_audit.diff(before, cms_audit.snapshot(container))
@@ -192,12 +342,21 @@ def apply(rows, user, request=None, filename=''):
             counts['skipped'] += 1   # this visit is already in the returned history
             continue
         else:
-            container = CmsContainer.objects.create(code=row['code'], created_by=user, **values)
+            container = CmsContainer.objects.create(code=row['code'], created_by=user, yard_id=row['yard_id'],
+                                                    **values)
             counts['created'] += 1
             cms_audit.record(request, 'container_added', f'{container.code} added to {container.yard} by CSV import',
                              container, container.code, source=source, user=user)
+        to_yard_id = row.get('transfer_to_id')
+        if to_yard_id and to_yard_id != container.yard_id:
+            transfer(container, Yard.objects.get(pk=to_yard_id),
+                     date.fromisoformat(row['transfer_date']) if row.get('transfer_date') else timezone.localdate(),
+                     row.get('driver', ''), user.get_full_name() or user.get_username(), 'CSV import', user,
+                     request=request, source=source)
+            counts['transferred'] += 1
         if row['returned'] and not container.returned:
-            mark_returned(container, None, 'CSV import', '', user, request=request, source=source)
+            mark_returned(container, date.fromisoformat(row['returned_date']) if row.get('returned_date') else None,
+                          'CSV import', row.get('driver', ''), user, request=request, source=source)
             counts['returned'] += 1
     return counts
 
@@ -218,7 +377,7 @@ def mark_returned(container, returned_date, staff_name, driver, user, request=No
 
 def write_containers(response, containers):
     writer = csv.writer(response)
-    writer.writerow(COLUMNS + ['Return Due', 'Days Left'])
+    writer.writerow(EXPORT_COLUMNS + ['Return Due', 'Days Left'])
     for c in containers:
         writer.writerow([
             c.code, c.description, c.yard.code, c.get_status_display().upper(), c.owner.name, c.vessel_voyage,

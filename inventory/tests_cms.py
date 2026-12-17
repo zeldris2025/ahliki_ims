@@ -99,6 +99,96 @@ class CmsTests(TestCase):
                                'staff_name': 'Mele', 'driver': 'Tavita'})
         self.assertEqual(ContainerReturn.objects.filter(driver='Tavita', yard=self.palisi).count(), 2)
 
+    def test_home_links_to_import_and_template_and_template_imports_cleanly(self):
+        resp = self.client.get(reverse('cms_dashboard'))
+        self.assertContains(resp, f'href="{reverse("cms_container_import")}"')
+        self.assertContains(resp, f'href="{reverse("cms_import_template")}"')
+
+        template = self.client.get(reverse('cms_import_template'))
+        self.assertEqual(template['Content-Type'], 'text/csv')
+        self.assertTrue(template.content.startswith('\ufeff'.encode('utf-8')))   # opens right in Excel
+        upload = SimpleUploadedFile('containers_template.csv', template.content, content_type='text/csv')
+        resp = self.client.post(reverse('cms_container_import'), {'file': upload})
+        self.assertEqual(resp.context['errors'], [])
+        self.assertEqual(len(resp.context['rows']), 2)
+
+    def test_csv_import_transfer_to_records_a_transfer(self):
+        from .models import ContainerTransfer
+        self._container('SWLU1234567')                       # sitting in HQ
+        csv = ('Container Code,Yard,Status,Owned,Driver,Transfer To,Transfer Date\n'
+               'SWLU1234567,HQ-ALW-VAI,FULL,SWIRE,Tavita,PALISI,05/10/2026\n'   # existing: HQ → PALISI
+               'PFLU7654321,MATAUTU,EMPTY,PFL,,palisi,\n'                       # new: added in MATAUTU, then moved
+               'TSLU0000001,PALISI,FULL,TSL,,PALISI,\n'                         # already there: no move
+               'BADU0000001,PALISI,FULL,TSL,,NOWHERE,\n'
+               'BADU0000002,PALISI,FULL,TSL,,MATAUTU,31/02/2026\n'
+               'BADU0000003,PALISI,FULL,TSL,,,01/10/2026\n')
+        upload = SimpleUploadedFile('t.csv', csv.encode(), content_type='text/csv')
+        resp = self.client.post(reverse('cms_container_import'), {'file': upload})
+        self.assertEqual(resp.context['transfer_count'], 2)
+        self.assertEqual([line for line, _ in resp.context['errors']], [5, 6, 7])
+        self.assertContains(resp, 'HQ-ALW-VAI</span> → <span class="cms-yard">PALISI')
+        self.assertFalse(ContainerTransfer.objects.exists())   # nothing written yet
+
+        self.client.post(reverse('cms_container_import'), {'confirm': '1'})
+        moves = {t.container.code: t for t in ContainerTransfer.objects.select_related('container', 'from_yard', 'to_yard')}
+        self.assertEqual(set(moves), {'SWLU1234567', 'PFLU7654321'})
+        swlu = moves['SWLU1234567']
+        self.assertEqual((swlu.from_yard, swlu.to_yard, swlu.transferred_date.isoformat(), swlu.driver),
+                         (self.hq, self.palisi, '2026-10-05', 'Tavita'))
+        self.assertEqual(moves['PFLU7654321'].from_yard.code, 'MATAUTU')
+        self.assertEqual(moves['PFLU7654321'].transferred_date, self.today)
+        self.assertEqual(set(CmsContainer.objects.values_list('yard__code', flat=True)), {'PALISI'})
+
+    def test_weekly_container_list_imports_as_kept_in_excel(self):
+        """The 'Full Container List Wk …' sheet: yard sections, two header rows, Start/End status,
+        TRANSFER YARD / DATE, and an 'EMPTIES RETURNED' block on the right of the HQ section."""
+        from .models import ContainerTransfer
+        pad = lambda *cells: ','.join(cells + ('',) * (26 - len(cells)))
+        sheet = '\n'.join([
+            pad('CONTAINER LIST UPDATE SATURDAY 12DEC- 19DEC 2026'),
+            pad(' ', 'HQ ALW VAITELE', '', 'Shipping', 'Vessels', 'Vessel', '', '', '', 'Start', 'End ', 'TRANSFER',
+                'RETURN', 'DRIVER', '', '', 'EMPTIES RETURNED 07 - 11 Dec (2026)'),
+            pad(' ', 'Containers', 'Descriptions', 'Owned', 'Voyage', 'A/DATE', '', '', '*Location*', '*Status*',
+                '*Status*', 'YARD', 'DATE'),
+            pad('', 'PLLU2705902', "1x20'FCL TOOLS STORAGE", 'OWN ALW', '', '', '', '', 'HQ ALW VAI', 'STORAGE', '',
+                '', '', '', '1', 'SEGU9233023', "1x40'FCL RFR FRIES", 'TSL', 'CTAS V2632', '16-Sep-26', 'HQ ALW VAI',
+                'FULL', 'EMPTY'),
+            pad('3', 'SEKU9394399', "1x20'FCL RFR LAMB FLAP", 'PFL', 'CTAS V2635', '5-Oct-26', 'Need', '',
+                'HQ ALW VAI', 'FULL', 'FULL', '', '', '', '60', 'DFSU7314075', "1x40'FCL FRITO SNACKS", 'SWIRE',
+                'SNGT V2614', '1-Dec-26', 'NOT YET RELEASED', 'FULL', 'FULL', 'HQ VAI', '8/12/2026'),
+            pad('', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'PicNic Ham', "Don't bring in much"),
+            pad(' ', 'Palisi Yard', '', 'Shipping', 'Vessels', 'Vessel', '', '', '', '', 'End ', 'TRANSFER', 'RETURN',
+                'DRIVER'),
+            pad(' ', 'Containers', 'Descriptions', 'Owned', 'Voyage', 'A/DATE', '', '', '*Location*', '*Status*',
+                '*Status*', 'YARD', 'DATE'),
+            pad('1', 'PFLU6052399', "1x20'FCL TYRES STORAGE", 'OWN ALW', 'SL V448', 'OWN ALW', '', '', 'PALISI YARD',
+                'STORAGE'),
+            pad('2', 'MATU2102429', "1x20'FCL ANCHOR MILK", 'MSA/BBE', 'OLO V186', '8-Nov-26', '', '', 'PALISI YARD',
+                'FULL', 'EMPTY', 'MATAUTU-UTA', '10/12/2026'),
+            pad('3', 'SEGU9486654', "1x20'FCL RFR FOR EXPORTS"),
+        ]) + '\n'
+        upload = SimpleUploadedFile('Full Container List Wk 3 DECEMBER.csv', sheet.encode(), content_type='text/csv')
+        resp = self.client.post(reverse('cms_container_import'), {'file': upload})
+        rows = {r['code']: r for r in resp.context['rows']}
+        self.assertEqual(set(rows), {'PLLU2705902', 'SEGU9233023', 'SEKU9394399', 'DFSU7314075', 'PFLU6052399',
+                                     'MATU2102429'})
+        (line, msg), = resp.context['errors']               # the export box with no location, status or owner
+        self.assertIn('Yard is blank', msg)
+        self.assertEqual((rows['PLLU2705902']['owner'], rows['PLLU2705902']['status']), ('ALW', 'storage'))
+        self.assertEqual(rows['SEKU9394399']['note'], 'Need')
+        self.assertEqual(rows['PFLU6052399']['arrival_date'], '')   # "OWN ALW" in the date cell is ignored
+        self.assertEqual(rows['MATU2102429']['owner'], 'BBE/MSA')
+        self.assertTrue(rows['SEGU9233023']['returned'])            # ended EMPTY in the empties-returned block
+
+        self.client.post(reverse('cms_container_import'), {'confirm': '1'})
+        self.assertTrue(CmsContainer.objects.get(code='SEGU9233023').returned)
+        dfsu = ContainerTransfer.objects.get(container__code='DFSU7314075')
+        self.assertEqual((dfsu.from_yard.code, dfsu.to_yard.code, dfsu.transferred_date.isoformat()),
+                         ('WHARF', 'HQ-ALW-VAI', '2026-12-08'))
+        matu = ContainerTransfer.objects.get(container__code='MATU2102429')
+        self.assertEqual((matu.from_yard.code, matu.to_yard.code), ('PALISI', 'MATAUTU'))
+        self.assertEqual(CmsContainer.objects.get(code='MATU2102429').status, 'empty')
+
     def test_csv_import_preview_then_confirm(self):
         self._container('SWLU1234567', note='old')
         csv = ('Container Code,Description,Yard,Status,Owned,Vessel Voyage,A/Date,Driver,Note,Returned\n'

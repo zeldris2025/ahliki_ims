@@ -9,6 +9,8 @@
     <p>{{ page.paginator.count }} container{{ page.paginator.count|pluralize }} in {% if yard %}{{ yard.code }}{% else %}all yards{% endif %}{% if overdue %}, overdue{% endif %}{% if q %} matching “{{ q }}”{% endif %}.</p>
   </div>
   <div class="cms-actions">
+    <a href="{% url 'cms_import_template' %}" class="btn btn-secondary" title="CSV with the right headers and two example rows">⬇️ Import template</a>
+    <a href="{% url 'cms_container_import' %}" class="btn btn-secondary" title="Add or update containers from a CSV file">⬆️ Import containers</a>
     <button type="button" class="btn btn-primary" onclick="cmsOpenAdd()">＋ Add container</button>
   </div>
 </div>

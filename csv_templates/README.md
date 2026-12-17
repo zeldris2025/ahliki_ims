@@ -61,3 +61,43 @@ On each of those list pages there are two buttons at the top right: **Import CSV
 Import order does not matter — importing products alone will create any missing
 categories and suppliers by name. Import categories and suppliers first if you want
 their descriptions and contact details filled in.
+
+## Containers (CMS)
+
+**containers_template.csv** is the same file the CMS serves from **⬇️ Import template** on the
+Containers page (`/cms/`). Import it with **⬆️ Import containers** (`/cms/containers/import/`):
+you see a preview first and nothing is saved until you confirm. Custom broker login.
+
+| Column | Required | Notes |
+| --- | --- | --- |
+| Container Code | yes | A code already sitting in a yard is updated (moved if the Yard differs), not duplicated |
+| Description | no | |
+| Yard | yes | Yard code, e.g. `HQ-ALW-VAI`, `PALISI`, `MATAUTU` |
+| Status | yes | `FULL`, `STORAGE` or `EMPTY` |
+| Owned | yes | Shipping line, e.g. `SWIRE`, `PFL`, `ALW`, `BBE/MSA`, `TSL` |
+| Vessel Voyage | no | |
+| A/Date | no | Arrival date, `DD/MM/YYYY` (also `2026-10-03`, `3-Oct-26`) |
+| Driver | no | |
+| Note | no | |
+| Returned | no | `Yes` or `No`; blank = No |
+| Transfer To | no | Yard code to move the container to. Saved as a transfer in its history, like the 🔁 Transfer button. Blank = stays put |
+| Transfer Date | no | `DD/MM/YYYY`; blank = the day you import. Only with Transfer To |
+
+`Yard` is where the container is (or arrived). For a new container it is added there and then
+moved to `Transfer To`. For a container already in the system, a different `Yard` or a `Transfer To`
+also moves it, and the move is recorded as a transfer. A row can't be both transferred and returned.
+
+### The weekly container list
+
+The import also reads the weekly **Full Container List** sheet as it is kept in Excel (File → Save As →
+CSV UTF-8). Each yard section's `Containers … *Location* *Status* *Status* YARD DATE` header is found
+automatically, and:
+
+* **Location** is the yard (`HQ ALW VAI`, `PALISI YARD`, `MATAUTU-UTA`, `NSW`… are matched to yard codes;
+  `NOT YET RELEASED` is the wharf). **Owned** `OWN ALW` is ALW, `MSA/BBE` is BBE/MSA.
+* **End status** is used; if blank, **Start status**.
+* The cell after A/DATE (Need, MT, Transfer…) goes into the container's note.
+* **TRANSFER YARD** moves the container and records a transfer; the **DATE** beside it is the transfer
+  date. A DATE with no transfer yard marks the container returned on that date.
+* In the HQ section's **EMPTIES RETURNED** block on the right, a row that ends EMPTY (and is not being
+  transferred) is marked returned. Side notes beside the list are ignored.

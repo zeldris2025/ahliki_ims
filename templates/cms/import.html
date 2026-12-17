@@ -23,7 +23,8 @@
 <div class="cms-head">
   <div>
     <h1>Import containers</h1>
-    <p>Upload a CSV to add containers in bulk. A code already in a yard is updated, not duplicated.</p>
+    <p>Upload the template, or the weekly container list as it is (saved as CSV). A code already in a yard is
+      updated, not duplicated, and every move is saved as a transfer.</p>
   </div>
   <div class="cms-actions">
     <a href="{% url 'cms_import_template' %}" class="btn btn-secondary">⬇️ Download template</a>
@@ -32,7 +33,7 @@
 </div>
 
 <div class="cms-steps">
-  <div class="cms-step"><b>1</b><div><strong>Download the template</strong>Or use your own sheet with the same headers.</div></div>
+  <div class="cms-step"><b>1</b><div><strong>Download the template</strong>Or upload the weekly “Full Container List” — sections per yard are read as they are.</div></div>
   <div class="cms-step"><b>2</b><div><strong>Upload &amp; check</strong>Nothing is saved yet — every row is validated first.</div></div>
   <div class="cms-step"><b>3</b><div><strong>Confirm</strong>Valid rows are imported; rows with errors are skipped.</div></div>
 </div>
@@ -60,7 +61,10 @@
       <p style="margin-top:10px"><strong>Required:</strong> Container Code, Yard, Status, Owned.<br>
       <strong>Status:</strong> FULL, STORAGE or EMPTY.<br>
       <strong>A/Date:</strong> DD/MM/YYYY (also 2026-10-03, 3-Oct-26).<br>
-      <strong>Returned:</strong> Yes or No (blank = No).</p>
+      <strong>Returned:</strong> Yes or No (blank = No).<br>
+      <strong>Transfer To:</strong> a yard code to move the container there; it is saved in the container's
+      transfer history. Leave blank to keep it where it is.<br>
+      <strong>Transfer Date:</strong> DD/MM/YYYY (blank = today).</p>
       <p style="margin-top:10px"><strong>Yards:</strong> {% for y in yards %}{{ y.code }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
       <p style="margin-top:6px"><strong>Owned:</strong> {% for o in owners %}{{ o.name }}{% if not forloop.last %}, {% endif %}{% endfor %}
         — <a href="{% url 'cms_shipping' %}">add more</a></p>
@@ -73,6 +77,7 @@
   <div class="cms-kpi"><div class="cms-kpi-label">📄 File</div><div class="cms-kpi-value" style="font-size:15px;word-break:break-all">{{ filename }}</div></div>
   <div class="cms-kpi"><div class="cms-kpi-label">New containers</div><div class="cms-kpi-value">{{ new_count }}</div></div>
   <div class="cms-kpi"><div class="cms-kpi-label">Updates</div><div class="cms-kpi-value">{{ update_count }}</div><div class="cms-kpi-sub">Already in a yard</div></div>
+  <div class="cms-kpi"><div class="cms-kpi-label">🔁 Transfers</div><div class="cms-kpi-value">{{ transfer_count }}</div><div class="cms-kpi-sub">Moved to another yard</div></div>
   <div class="cms-kpi"><div class="cms-kpi-label">Marked returned</div><div class="cms-kpi-value">{{ returned_count }}</div></div>
   <div class="cms-kpi{% if errors %} is-alert{% endif %}"><div class="cms-kpi-label">⚠ Rows with errors</div><div class="cms-kpi-value">{{ errors|length }}</div><div class="cms-kpi-sub">{% if errors %}Will be skipped{% else %}All good{% endif %}</div></div>
 </div>
@@ -100,7 +105,7 @@
   {% if rows %}
   <div class="table-wrap" style="max-height:520px;overflow:auto">
     <table class="cms-table">
-      <thead><tr><th>Line</th><th></th><th>Container</th><th>Description</th><th>Yard</th><th>Status</th><th>Owned</th><th>Vessel voyage</th><th>A/Date</th><th>Driver</th><th>Returned</th></tr></thead>
+      <thead><tr><th>Line</th><th></th><th>Container</th><th>Description</th><th>Yard</th><th>Status</th><th>Owned</th><th>Vessel voyage</th><th>A/Date</th><th>Driver</th><th>Transfer</th><th>Returned</th></tr></thead>
       <tbody>
       {% for r in rows|slice:':100' %}
         <tr><td class="cms-sub">{{ r.line }}</td>
@@ -109,6 +114,8 @@
           <td><span class="cms-status {{ r.status }}">{{ r.status|upper }}</span></td>
           <td><span class="cms-owner">{{ r.owner }}</span></td><td>{{ r.vessel_voyage|default:'—' }}</td>
           <td>{{ r.arrival_date|default:'—' }}</td><td>{{ r.driver|default:'—' }}</td>
+          <td style="white-space:nowrap">{% if r.transfer_to %}<span class="cms-yard">{{ r.transfer_from }}</span> → <span class="cms-yard">{{ r.transfer_to }}</span>
+            <div class="cms-sub">{{ r.transfer_date|default:'today' }}</div>{% else %}—{% endif %}</td>
           <td>{% if r.returned %}<span class="cms-yes">✓ Yes</span>{% else %}<span class="cms-no">No</span>{% endif %}</td></tr>
       {% endfor %}
       </tbody>
