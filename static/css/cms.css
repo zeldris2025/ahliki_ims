@@ -276,3 +276,22 @@ a.cms-module:hover { border-color: var(--green-border); text-decoration: none; t
 .cms-audit-changes { list-style: none; margin: 4px 0 0; padding: 0; font-size: 12px; color: var(--gray-700); }
 .cms-audit-changes li { padding: 1px 0; }
 .cms-audit-changes del { color: var(--cms-muted); }
+
+/* Containers home: yard dropdown beside the search, and the Add container panel from the right */
+.cms-toolbar-label { font-size: 12px; font-weight: 600; color: var(--gray-700); }
+#hYard { min-width: 190px; font-weight: 600; }
+.cms-drawer { position: fixed; inset: 0; background: var(--scrim); z-index: var(--z-modal); visibility: hidden; opacity: 0;
+  transition: opacity var(--dur-long) var(--ease-out), visibility 0s linear var(--dur-long); }
+.cms-drawer.open { visibility: visible; opacity: 1; transition: opacity var(--dur-long) var(--ease-out); }
+.cms-drawer-card { position: absolute; top: 0; right: 0; bottom: 0; width: min(420px, 100%); display: flex; flex-direction: column;
+  background: var(--color-light); box-shadow: var(--shadow-cast); transform: translateX(100%);
+  transition: transform var(--dur-long) var(--ease-out); }
+.cms-drawer.open .cms-drawer-card { transform: none; }
+.cms-drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 18px 20px 10px; }
+.cms-drawer-head h3 { font-family: var(--font-display); font-size: 21px; font-weight: 400; letter-spacing: -.02em; }
+.cms-drawer-body { flex: 1; overflow-y: auto; padding: 4px 20px 12px; }
+.cms-drawer-body input, .cms-drawer-body select, .cms-drawer-body textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--color-field-edge);
+  border-radius: 9px; font-size: 13px; font-family: inherit; background: var(--color-light); color: var(--gray-900); }
+.cms-drawer-body .errorlist { list-style: none; margin: 4px 0 0; padding: 0; font-size: 12px; color: var(--cms-critical); }
+.cms-drawer-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--cms-line); }
+@media (prefers-reduced-motion: reduce) { .cms-drawer, .cms-drawer-card { transition: none; } }

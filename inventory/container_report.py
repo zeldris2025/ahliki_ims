@@ -80,7 +80,7 @@ def build_context():
         'site_url': site,
         'links': {
             'cms': site + reverse('cms_dashboard') if site else '',
-            'overdue': site + reverse('cms_containers') + '?due=overdue' if site else '',
+            'overdue': site + reverse('cms_dashboard') + '?yard=all&due=overdue' if site else '',
             'warehouse': site + reverse('warehouse_container_list') if site else '',
         },
         'stats': {

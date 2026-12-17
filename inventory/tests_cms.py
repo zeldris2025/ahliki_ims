@@ -40,15 +40,18 @@ class CmsTests(TestCase):
 
     def test_every_page_renders(self):
         c = self._container(driver='Sione')
-        for name, args in [('cms_dashboard', []), ('cms_containers', []), ('cms_container_add', []),
+        for name, args in [('cms_dashboard', []), ('cms_container_add', []),
                            ('cms_container_edit', [c.pk]), ('cms_shipping', []), ('cms_returns', []),
                            ('cms_atlas', []), ('cms_container_import', [])]:
             self.assertEqual(self.client.get(reverse(name, args=args)).status_code, 200, name)
-        self.assertContains(self.client.get(reverse('cms_containers') + '?q=sione'), 'SWLU1234567')
+        self.assertContains(self.client.get(reverse('cms_dashboard') + '?q=sione'), 'SWLU1234567')
+        # The old Containers page now opens the CMS home, keeping its filters.
+        self.assertRedirects(self.client.get(reverse('cms_containers') + '?yard=2'), reverse('cms_dashboard') + '?yard=2',
+                             fetch_redirect_response=False)
 
     def test_each_container_row_opens_its_edit_page(self):
         c = self._container()
-        resp = self.client.get(reverse('cms_containers'))
+        resp = self.client.get(reverse('cms_dashboard'))
         self.assertContains(resp, f'class="cms-row-link" data-href="{reverse("cms_container_edit", args=[c.pk])}?next=')
 
     def test_add_container_and_reject_duplicate_in_yard(self):
@@ -67,10 +70,8 @@ class CmsTests(TestCase):
         self.assertEqual((overdue.days_left, overdue.days_overdue), (-2, 2))
         self.assertEqual(soon.days_left, 5)
         self.assertIsNone(no_deadline.days_left)
-        resp = self.client.get(reverse('cms_containers') + '?due=overdue')
+        resp = self.client.get(reverse('cms_dashboard') + '?yard=all&due=overdue')
         self.assertEqual([c.code for c in resp.context['page']], ['AAAU0000001'])
-        dash = self.client.get(reverse('cms_dashboard'))
-        self.assertEqual([c.code for c in dash.context['due_soon']], ['AAAU0000001', 'AAAU0000002'])
 
     def test_return_with_driver_then_undo(self):
         c = self._container()
@@ -157,21 +158,42 @@ class CmsTests(TestCase):
         self.client.post(reverse('cms_container_import'), {'confirm': '1'})
         self.assertEqual(CmsContainer.objects.get(code='AAAU0000003').note, 'NOT YET RELEASED')
 
-    def test_quick_filter_buttons(self):
-        wharf = Yard.objects.get(code='WHARF')
-        self._container('AAAU0000001', yard=wharf)
-        self._container('AAAU0000002', status='empty')
-        self._container('AAAU0000003', status='storage', days_ago=20)   # SWIRE: 10 return days -> overdue
-        url = reverse('cms_containers')
-        cases = [('', 'yards', 3), (f'?yard={wharf.pk}', 'wharf', 1), ('?status=empty', 'empty', 1),
-                 ('?status=storage', 'storage', 1), ('?due=overdue', 'overdue', 1)]
-        for query, tile, n in cases:
-            resp = self.client.get(url + query)
-            self.assertEqual((resp.context['tile'], resp.context['page'].paginator.count), (tile, n), query)
-        stats = resp.context['stats']
-        self.assertEqual((stats['active'], stats['wharf'], stats['empty'], stats['storage'], stats['overdue']),
-                         (3, 1, 1, 1, 1))
-        self.assertEqual(self.client.get(url + '?status=empty&yard=' + str(self.hq.pk)).context['tile'], '')
+    def test_home_lists_hq_first_with_a_yard_dropdown(self):
+        self._container('AAAU0000001')
+        self._container('AAAU0000002', yard=self.palisi)
+        self._container('AAAU0000003', returned=True)
+        url = reverse('cms_dashboard')
+        resp = self.client.get(url)
+        self.assertEqual(resp.context['yard'], self.hq)
+        self.assertEqual([c.code for c in resp.context['page']], ['AAAU0000001'])     # not the returned one
+        self.assertContains(resp, f'<option value="{self.hq.pk}" selected>HQ-ALW-VAI (1)</option>', html=True)
+        self.assertContains(resp, '<option value="all">All yards (2)</option>', html=True)
+        palisi = self.client.get(f'{url}?yard={self.palisi.pk}')
+        self.assertEqual([c.code for c in palisi.context['page']], ['AAAU0000002'])
+        every = self.client.get(f'{url}?yard=all')
+        self.assertEqual(sorted(c.code for c in every.context['page']), ['AAAU0000001', 'AAAU0000002'])
+
+    def test_each_row_has_transfer_and_return(self):
+        c = self._container()
+        resp = self.client.get(reverse('cms_dashboard'))
+        self.assertContains(resp, reverse('cms_container_transfer', args=[c.pk]))
+        self.assertContains(resp, reverse('cms_container_return', args=[c.pk]))
+
+    def test_add_panel_saves_and_returns_to_the_list(self):
+        data = {'code': 'SWLU7654321', 'yard': self.palisi.pk, 'status': 'full', 'owner': self.swire.pk,
+                'arrival_date': self.today.isoformat(), 'from_panel': '1',
+                'next': f"{reverse('cms_dashboard')}?yard={self.palisi.pk}"}
+        resp = self.client.post(reverse('cms_container_add'), data)
+        self.assertRedirects(resp, data['next'], fetch_redirect_response=False)
+        self.assertEqual(CmsContainer.objects.get().yard, self.palisi)
+        # A mistake keeps the panel open with the error, on the list.
+        resp = self.client.post(reverse('cms_container_add'), data)
+        self.assertTemplateUsed(resp, 'cms/home.html')
+        self.assertContains(resp, 'already in a yard')
+        self.assertContains(resp, 'class="cms-drawer open"')
+        # The panel starts on the yard being viewed.
+        home = self.client.get(f"{reverse('cms_dashboard')}?yard={self.palisi.pk}")
+        self.assertEqual(home.context['add_form'].initial['yard'], self.palisi.pk)
 
     def test_transfer_keeps_every_move(self):
         c = self._container()
@@ -185,10 +207,9 @@ class CmsTests(TestCase):
         trail = [(t.from_yard.code, t.to_yard.code, t.driver) for t in c.transfers.order_by('pk')]
         self.assertEqual(trail, [('HQ-ALW-VAI', 'PALISI', 'Sione'), ('PALISI', 'MATAUTU', 'Tavita'),
                                  ('MATAUTU', 'HQ-ALW-VAI', '')])
-        # All three moves are visible on the container page, and the count shows in the list.
+        # All three moves are visible on the container page.
         page = self.client.get(reverse('cms_container_edit', args=[c.pk]))
         self.assertContains(page, 'Moved 3 times')
-        self.assertContains(self.client.get(reverse('cms_containers')), '🔁 3 transfers')
         # Same yard is refused; bulk move is logged as a transfer too.
         self.client.post(url, {'to_yard': self.hq.pk, 'transferred_date': self.today.isoformat()})
         self.client.post(reverse('cms_container_bulk'), {'ids': [c.pk], 'action': 'move', 'yard': self.palisi.pk})
@@ -200,7 +221,5 @@ class CmsTests(TestCase):
         self._container('AAAU0000001', owner=alw, days_ago=30)     # oldest, but ALW
         self._container('ZZZU0000002', days_ago=1)
         self._container('MMMU0000003', days_ago=5)
-        url = reverse('cms_containers')
-        for sort in ('', '?sort=code', '?sort=-arrival', '?sort=owner'):
-            codes = [c.code for c in self.client.get(url + sort).context['page']]
-            self.assertEqual(codes[-1], 'AAAU0000001', sort)
+        codes = [c.code for c in self.client.get(reverse('cms_dashboard')).context['page']]
+        self.assertEqual(codes, ['MMMU0000003', 'ZZZU0000002', 'AAAU0000001'])

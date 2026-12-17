@@ -92,9 +92,8 @@ SECTIONS = (
                 match=('sale_list', 'sale_detail')),
     )),
     NavSection('Container Management', (
-        NavItem('CMS Dashboard', 'cms_dashboard', 'dashboard', CMS),
-        NavItem('Yard Containers', 'cms_containers', 'container', CMS,
-                match=('cms_containers', 'cms_container_*')),
+        NavItem('CMS Dashboard', 'cms_dashboard', 'container', CMS,
+                match=('cms_dashboard', 'cms_containers', 'cms_container_*')),
         NavItem('Shipping Lines', 'cms_shipping', 'anchor', CMS, match=('cms_shipping*',)),
         NavItem('Returns', 'cms_returns', 'undo', CMS, match=('cms_return*',)),
         NavItem('Atlas Map', 'cms_atlas', 'map', CMS, match=('cms_atlas', 'cms_yard_move')),

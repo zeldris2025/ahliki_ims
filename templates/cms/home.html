@@ -1,0 +1,143 @@
+{% extends 'cms/_base.html' %}
+{% block title %}Containers — Ah Liki IMS{% endblock %}
+{% block topbar_title %}Container Management System{% endblock %}
+{% block cms_content %}
+
+<div class="cms-head">
+  <div>
+    <h1>Containers</h1>
+    <p>{{ page.paginator.count }} container{{ page.paginator.count|pluralize }} in {% if yard %}{{ yard.code }}{% else %}all yards{% endif %}{% if overdue %}, overdue{% endif %}{% if q %} matching “{{ q }}”{% endif %}.</p>
+  </div>
+  <div class="cms-actions">
+    <button type="button" class="btn btn-primary" onclick="cmsOpenAdd()">＋ Add container</button>
+  </div>
+</div>
+
+<section class="cms-panel">
+  <form method="get" class="cms-toolbar" id="homeFilter">
+    <label for="hYard" class="cms-toolbar-label">Yard</label>
+    <select class="cms-input" name="yard" id="hYard" onchange="this.form.submit()">
+      <option value="all"{% if not yard %} selected{% endif %}>All yards ({{ total }})</option>
+      {% for y, n in yards %}<option value="{{ y.pk }}"{% if yard and yard.pk == y.pk %} selected{% endif %}>{{ y.code }} ({{ n }})</option>{% endfor %}
+    </select>
+    <div class="cms-search">
+      <input type="search" name="q" value="{{ q }}" placeholder="Find a container…" aria-label="Find a container">
+    </div>
+    {% if overdue %}<input type="hidden" name="due" value="overdue">
+      <a class="cms-chip on" href="?yard={% if yard %}{{ yard.pk }}{% else %}all{% endif %}" title="Show every container">⚠ Overdue only ✕</a>{% endif %}
+  </form>
+
+  {% if page.object_list %}
+  <div class="table-wrap">
+    <table class="cms-table">
+      <thead><tr>
+        <th>Container</th>
+        {% if not yard %}<th>Yard</th>{% endif %}
+        <th>Status</th>
+        <th>Owned</th>
+        <th>A/Date</th>
+        <th>Return</th>
+        <th class="cms-hide-sm">Driver</th>
+        <th></th>
+      </tr></thead>
+      <tbody>
+      {% for c in page.object_list %}
+        <tr class="cms-row-link" data-href="{% url 'cms_container_edit' c.pk %}?next={{ request.get_full_path|urlencode }}" title="Open {{ c.code }}">
+          <td><a class="cms-code" href="{% url 'cms_container_edit' c.pk %}?next={{ request.get_full_path|urlencode }}">{{ c.code }}</a>
+            {% if c.description %}<div class="cms-sub">{{ c.description|truncatechars:48 }}</div>{% endif %}</td>
+          {% if not yard %}<td>{{ c.yard }}</td>{% endif %}
+          <td>{% include 'cms/_status.html' with status=c.status label=c.get_status_display %}</td>
+          <td><span class="cms-owner">{{ c.owner }}</span></td>
+          <td style="white-space:nowrap">{{ c.arrival_date|date:'d M Y'|default:'—' }}
+            {% if c.days_on_island is not None %}<div class="cms-sub">{{ c.days_on_island }} day{{ c.days_on_island|pluralize }} ago</div>{% endif %}</td>
+          <td>{% include 'cms/_due.html' %}</td>
+          <td class="cms-hide-sm">{{ c.driver|default:'—' }}</td>
+          <td><div class="cms-row-actions">
+            <button type="button" class="cms-icon-btn" title="Move to another yard"
+                onclick="cmsOpenTransfer('{% url 'cms_container_transfer' c.pk %}', '{{ c.code|escapejs }}', {{ c.yard_id }}, '{{ c.yard.code|escapejs }}')">🔁 Transfer</button>
+            <button type="button" class="cms-icon-btn go" title="Return to the wharf"
+                onclick="cmsOpenReturn('{% url 'cms_container_return' c.pk %}', '{{ c.code|escapejs }}')">↩️ Return</button>
+          </div></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if page.has_other_pages %}
+  <div class="cms-pager">
+    <span>{{ page.start_index }}–{{ page.end_index }} of {{ page.paginator.count }}</span>
+    <div class="pages">
+      {% if page.has_previous %}<a class="cms-icon-btn" href="?{{ query }}&page={{ page.previous_page_number }}">← Prev</a>{% endif %}
+      <span class="cms-icon-btn" style="cursor:default">Page {{ page.number }} / {{ page.paginator.num_pages }}</span>
+      {% if page.has_next %}<a class="cms-icon-btn" href="?{{ query }}&page={{ page.next_page_number }}">Next →</a>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+  {% else %}
+  <div class="cms-empty">
+    {% if q or overdue %}<strong>No containers match</strong><a href="?yard={% if yard %}{{ yard.pk }}{% else %}all{% endif %}">Show all</a>
+    {% else %}<strong>No containers in {% if yard %}{{ yard.code }}{% else %}any yard{% endif %}</strong><a href="#" onclick="cmsOpenAdd();return false">Add one</a>{% endif %}
+  </div>
+  {% endif %}
+</section>
+
+{# Add container: a panel that slides in from the right. #}
+<div class="cms-drawer{% if add_form.is_bound %} open{% endif %}" id="addDrawer" role="dialog" aria-modal="true" aria-labelledby="addTitle">
+  <form method="post" action="{% url 'cms_container_add' %}" class="cms-drawer-card" novalidate>
+    {% csrf_token %}
+    <input type="hidden" name="from_panel" value="1">
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <div class="cms-drawer-head">
+      <h3 id="addTitle">Add container</h3>
+      <button type="button" class="cms-icon-btn" onclick="cmsCloseAdd()" aria-label="Close">✕</button>
+    </div>
+    <div class="cms-drawer-body">
+      {% if add_form.non_field_errors %}<div class="alert alert-error">{{ add_form.non_field_errors }}</div>{% endif %}
+      {% for field in add_form %}
+      <div class="cms-field">
+        <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span style="color:var(--cms-critical)">*</span>{% endif %}</label>
+        {{ field }}
+        {{ field.errors }}
+      </div>
+      {% endfor %}
+    </div>
+    <div class="cms-drawer-foot">
+      <button type="button" class="btn btn-secondary" onclick="cmsCloseAdd()">Cancel</button>
+      <button type="submit" class="btn btn-primary">Add container</button>
+    </div>
+  </form>
+</div>
+
+{% include 'cms/_return_modal.html' %}
+{% include 'cms/_transfer_modal.html' %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  const drawer = document.getElementById('addDrawer');
+  window.cmsOpenAdd = () => {
+    drawer.classList.add('open');
+    const code = document.getElementById('id_code');
+    if (code) setTimeout(() => code.focus(), 50);
+  };
+  window.cmsCloseAdd = () => drawer.classList.remove('open');
+  drawer.addEventListener('click', e => { if (e.target === drawer) cmsCloseAdd(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') cmsCloseAdd(); });
+
+  // A click anywhere on a row opens the container; its links and buttons keep their own job.
+  // Ctrl/Cmd-click or a middle click opens it in a new tab. Selecting text does not open it.
+  function openRow(e) {
+    const row = e.target.closest('tr.cms-row-link');
+    if (!row || e.target.closest('a, button, input, select, label, textarea')) return;
+    if (e.type === 'click' && String(window.getSelection())) return;
+    if (e.button === 1 || e.ctrlKey || e.metaKey) window.open(row.dataset.href, '_blank');
+    else if (e.button === 0) location.href = row.dataset.href;
+  }
+  document.querySelectorAll('tr.cms-row-link').forEach(row => {
+    row.addEventListener('click', openRow);
+    row.addEventListener('auxclick', openRow);
+  });
+})();
+</script>
+{% endblock %}

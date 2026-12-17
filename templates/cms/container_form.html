@@ -17,7 +17,7 @@
     {% endif %}
   </div>
   <div class="cms-actions">
-    {% url 'cms_containers' as list_url %}<a href="{{ next|default:list_url }}" class="btn btn-secondary">← Back</a>
+    {% url 'cms_dashboard' as list_url %}<a href="{{ next|default:list_url }}" class="btn btn-secondary">← Back</a>
     {% if container and not container.returned %}
     <button type="button" class="btn btn-secondary" onclick="cmsOpenTransfer('{% url 'cms_container_transfer' container.pk %}', '{{ container.code|escapejs }}', {{ container.yard_id }}, '{{ container.yard.code|escapejs }}')">🔁 Transfer</button>
     <button type="button" class="btn btn-primary" onclick="cmsOpenReturn('{% url 'cms_container_return' container.pk %}', '{{ container.code|escapejs }}')">↩️ Return to wharf</button>

@@ -70,166 +70,63 @@ def _due_q(kind):
     return q
 
 
-def _active_stats():
-    active = CmsContainer.objects.filter(returned=False)
-    by_status = dict(active.values_list('status').annotate(n=Count('pk')))
-    month_start = timezone.localdate().replace(day=1)
-    return {
-        'active': active.count(),
-        'wharf': active.filter(yard__code=Yard.WHARF).count(),
-        'full': by_status.get(CmsContainer.STATUS_FULL, 0),
-        'storage': by_status.get(CmsContainer.STATUS_STORAGE, 0),
-        'empty': by_status.get(CmsContainer.STATUS_EMPTY, 0),
-        'overdue': active.filter(_due_q('overdue')).count(),
-        'due_week': active.filter(_due_q('week')).count(),
-        'returned_month': ContainerReturn.objects.filter(
-            Q(returned_date__gte=month_start) | Q(returned_date__isnull=True, created_at__date__gte=month_start)
-        ).count(),
-        'returned_total': ContainerReturn.objects.count(),
-    }
+# ── Containers home ─────────────────────────────────────────────────────────
+
+ALL_YARDS = 'all'
 
 
-# ── Dashboard ────────────────────────────────────────────────────────────────
+def _home_yard(params):
+    """The yard picked in the dropdown: ?yard=<id>, ?yard=all for every yard, else HQ."""
+    picked = params.get('yard', '').strip()
+    if picked == ALL_YARDS:
+        return None
+    if picked.isdigit():
+        return Yard.objects.filter(pk=picked).first()
+    return Yard.objects.filter(code=Yard.HQ).first()
 
-def _dashboard_years(request, today):
-    """Years offered in the dashboard's year picker, and the one chosen (?year=, else this year).
-    Runs from the first year on record to next year, so the default rolls over on 1 January."""
-    first = CmsContainer.objects.filter(arrival_date__isnull=False).order_by('arrival_date') \
-        .values_list('arrival_date', flat=True).first()
-    years = list(range(min(first.year if first else today.year, today.year), today.year + 2))
-    picked = request.GET.get('year', '')
-    year = int(picked) if picked.isdigit() and int(picked) in years else today.year
-    return years[::-1], year
+
+def _home(request, add_form=None, status=200):
+    """The CMS home: the containers in the yard picked (HQ unless another is chosen), each with
+    Transfer and Return, and an Add container panel that slides in from the right."""
+    yard = _home_yard(request.GET)
+    q = request.GET.get('q', '').strip()
+    overdue = request.GET.get('due') == 'overdue'
+    qs = CmsContainer.objects.filter(returned=False).select_related('yard', 'owner')
+    if yard:
+        qs = qs.filter(yard=yard)
+    for word in q.split():
+        qs = qs.filter(Q(code__icontains=word) | Q(description__icontains=word) | Q(driver__icontains=word))
+    if overdue:
+        qs = qs.filter(_due_q('overdue'))
+    # Ah Liki's own (ALW) boxes go to the end of the list.
+    own_last = Case(When(owner__name__iexact=OWN_OWNER, then=Value(1)), default=Value(0),
+                    output_field=IntegerField())
+    page = Paginator(qs.order_by(own_last, 'arrival_date', 'code'), PAGE_SIZE).get_page(request.GET.get('page'))
+    counts = dict(CmsContainer.objects.filter(returned=False).values_list('yard').annotate(n=Count('pk')))
+    params = request.GET.copy()
+    params.pop('page', None)
+    if add_form is None:
+        add_form = CmsContainerForm(initial={'arrival_date': timezone.localdate(), 'yard': yard.pk if yard else None})
+    return render(request, 'cms/home.html', {
+        'page': page,
+        'yard': yard,
+        'yards': [(y, counts.get(y.pk, 0)) for y in Yard.objects.all() if y.is_active or counts.get(y.pk)],
+        'total': sum(counts.values()),
+        'q': q,
+        'overdue': overdue,
+        'query': params.urlencode(),
+        'add_form': add_form,
+        'active_yards': Yard.objects.filter(is_active=True),
+        'today': timezone.localdate(),
+        'staff_name': _staff_name(request.user),
+        'drivers': _drivers(),
+    }, status=status)
 
 
 @login_required
 @role_required(*CMS_ROLES)
 def dashboard(request):
-    active = CmsContainer.objects.filter(returned=False).select_related('yard', 'owner')
-    today = timezone.localdate()
-    years, year = _dashboard_years(request, today)
-    year_start = date(year, 1, 1)
-    history_end = min(date(year, 12, 31), today)   # charts of past events stop at today
-
-    # Containers per yard, split by status (stacked bar).
-    per_yard = {}
-    for yard_id, status, n in active.values_list('yard_id', 'status').annotate(n=Count('pk')):
-        per_yard.setdefault(yard_id, Counter())[status] = n
-    yards = [y for y in Yard.objects.all() if y.is_active or y.pk in per_yard]
-    yard_chart = {
-        'labels': [y.code for y in yards],
-        'ids': [y.pk for y in yards],
-        'series': [{'key': key, 'label': label,
-                    'data': [per_yard.get(y.pk, Counter())[key] for y in yards]}
-                   for key, label in CmsContainer.STATUS_CHOICES],
-    }
-
-    owners = ShippingLine.objects.annotate(n=Count('containers', filter=Q(containers__returned=False)))
-    owner_chart = {'labels': [o.name for o in owners], 'ids': [o.pk for o in owners],
-                   'data': [o.n for o in owners]}
-
-    # When each visit left for the wharf: its return date, else the day the return was recorded.
-    left_on = {}
-    for cid, d, created in ContainerReturn.objects.values_list('container_id', 'returned_date', 'created_at'):
-        d = d or timezone.localdate(created)
-        left_on[cid] = max(left_on.get(cid, d), d)
-
-    # Flow per month of the chosen year: boxes in by A/Date vs boxes back to the wharf.
-    arrived, returned = Counter(), Counter()
-    for d in CmsContainer.objects.filter(arrival_date__gte=year_start, arrival_date__lte=history_end) \
-            .values_list('arrival_date', flat=True):
-        arrived[d.month - 1] += 1
-    for d in left_on.values():
-        if year_start <= d <= history_end:
-            returned[d.month - 1] += 1
-    months = 12 if year < today.year else (today.month if year == today.year else 0)
-    flow_chart = {'labels': [date(year, m, 1).strftime('%b') for m in range(1, months + 1)],
-                  'arrived': [arrived[i] for i in range(months)],
-                  'returned': [returned[i] for i in range(months)]}
-
-    # Boxes in yards on each day of the chosen year (up to today), rebuilt from arrival and return dates.
-    days = max((history_end - year_start).days + 1, 0)
-    delta = Counter()
-    for pk, arrival, is_returned in CmsContainer.objects.filter(arrival_date__isnull=False,
-                                                                arrival_date__lte=history_end) \
-            .values_list('pk', 'arrival_date', 'returned'):
-        gone = left_on.get(pk) if is_returned else None
-        if is_returned and gone is None:
-            continue    # returned with no date on record — can't place it in time
-        if gone is not None and gone <= year_start:
-            continue
-        delta[max((arrival - year_start).days, 0)] += 1
-        if gone is not None:
-            delta[(gone - year_start).days] -= 1
-    level, series = 0, []
-    for i in range(days):
-        level += delta[i]
-        series.append(level)
-    occupancy_chart = {'labels': [(year_start + timedelta(days=i)).strftime('%d %b') for i in range(days)],
-                       'undated': active.filter(arrival_date__isnull=True).count(),
-                       'data': series}
-
-    # Return runway: active boxes bucketed by days until (or past) their deadline.
-    runway_buckets = [('>30d late', -10**6, -31), ('15–30d late', -30, -15), ('8–14d late', -14, -8),
-                      ('1–7d late', -7, -1), ('Due ≤7d', 0, 7), ('8–14d', 8, 14),
-                      ('15–30d', 15, 30), ('30d+', 31, 10**6)]
-    runway = Counter()
-    no_deadline = 0
-    for c in active:
-        left = c.days_left
-        if left is None:
-            no_deadline += 1
-            continue
-        for label, lo, hi in runway_buckets:
-            if lo <= left <= hi:
-                runway[label] += 1
-                break
-    runway_chart = {'labels': [b[0] for b in runway_buckets],
-                    'data': [runway[b[0]] for b in runway_buckets],
-                    'no_deadline': no_deadline}
-
-    # Yard × owner matrix for the heatmap.
-    cells = Counter({(y, o): n for y, o, n in
-                     active.values_list('yard_id', 'owner_id').annotate(n=Count('pk'))})
-    heat_owners = [o for o in owners if o.n]
-    heat_yards = [y for y in yards if any(cells[(y.pk, o.pk)] for o in heat_owners)]
-    heatmap = {'yards': [{'id': y.pk, 'code': y.code} for y in heat_yards],
-               'owners': [{'id': o.pk, 'name': o.name} for o in heat_owners],
-               'cells': [[cells[(y.pk, o.pk)] for o in heat_owners] for y in heat_yards]}
-
-    # Return deadlines: overdue plus anything due in the next 14 days, most urgent first.
-    due_soon = [c for c in active.filter(arrival_date__isnull=False, owner__return_days__isnull=False)
-                if c.days_left is not None and c.days_left <= 14]
-    due_soon.sort(key=lambda c: (c.days_left, c.code))
-
-    # Return calendar: every box in a yard keyed by the day it is due back.
-    due_calendar = {}
-    for c in active:
-        due = c.return_due
-        if due is not None:
-            due_calendar.setdefault(due.isoformat(), []).append(
-                {'id': c.pk, 'code': c.code, 'owner': c.owner.name, 'yard': c.yard.code})
-
-    chart_json = json.dumps({'yards': yard_chart, 'owners': owner_chart, 'flow': flow_chart,
-                             'occupancy': occupancy_chart, 'runway': runway_chart, 'heatmap': heatmap,
-                             'due_calendar': due_calendar, 'today': today.isoformat(), 'year': year,
-                             'edit_url': reverse('cms_container_edit', args=[0]),
-                             'containers_url': reverse('cms_containers')}).replace('<', '\\u003c')
-    return render(request, 'cms/dashboard.html', {
-        'stats': _active_stats(),
-        'chart_json': chart_json,
-        'due_soon': due_soon[:25],
-        'due_soon_total': len(due_soon),
-        'recent_returns': ContainerReturn.objects.filter(
-            Q(returned_date__year=year) | Q(returned_date__isnull=True, created_at__year=year)
-        ).select_related('container', 'yard')[:6],
-        'year': year,
-        'years': years,
-        'no_deadlines': not ShippingLine.objects.filter(return_days__isnull=False).exists(),
-        'today': today,
-        'staff_name': _staff_name(request.user),
-        'drivers': _drivers(),
-    })
+    return _home(request)
 
 
 # ── Containers ───────────────────────────────────────────────────────────────
@@ -276,59 +173,25 @@ def _filtered_containers(params):
 @login_required
 @role_required(*CMS_ROLES)
 def container_list(request):
+    """CSV export of the containers (?export=csv); otherwise the old Containers page, now the CMS home."""
+    if request.GET.get('export') != 'csv':
+        query = request.GET.urlencode()
+        return redirect(reverse('cms_dashboard') + (f'?{query}' if query else ''))
     qs, f = _filtered_containers(request.GET)
-    if request.GET.get('export') == 'csv':
-        response = HttpResponse(content_type='text/csv')
-        response['Content-Disposition'] = f'attachment; filename="containers_{timezone.localdate():%Y%m%d}.csv"'
-        cms_csv.write_containers(response, qs)
-        cms_audit.record(request, 'exported', f'Exported {qs.count()} container(s) to CSV',
-                         label='Containers list', source=_filters_text(f))
-        return response
-
-    page = Paginator(qs.annotate(n_transfers=Count('transfers')), PAGE_SIZE).get_page(request.GET.get('page'))
-    params = request.GET.copy()
-    params.pop('page', None)
-    sort_params = params.copy()
-    sort_params.pop('sort', None)
-    active_filters = sum(1 for k in ('yard', 'status', 'owner', 'due', 'from', 'to') if f[k]) + \
-        (f['returned'] != 'no')
-
-    # Quick-filter buttons under the heading: In Yards, Wharf, Empty, Storage, Overdue.
-    wharf = Yard.objects.filter(code=Yard.WHARF).first()
-    if f['returned'] == 'no' and active_filters == 0:
-        tile = 'yards'
-    elif active_filters == 1 and wharf and f['yard'] == str(wharf.pk):
-        tile = 'wharf'
-    elif active_filters == 1 and f['status'] in (CmsContainer.STATUS_EMPTY, CmsContainer.STATUS_STORAGE):
-        tile = f['status']
-    elif active_filters == 1 and f['due'] == 'overdue':
-        tile = 'overdue'
-    elif active_filters == 1 and f['returned'] == 'yes':
-        tile = 'returned'
-    else:
-        tile = ''
-    return render(request, 'cms/containers.html', {
-        'tile': tile,
-        'wharf': wharf,
-        'page': page,
-        'f': f,
-        'query': params.urlencode(),
-        'sort_query': sort_params.urlencode(),
-        'active_filters': active_filters,
-        'stats': _active_stats(),
-        'yards': Yard.objects.all(),
-        'active_yards': Yard.objects.filter(is_active=True),
-        'owners': ShippingLine.objects.all(),
-        'status_choices': CmsContainer.STATUS_CHOICES,
-        'today': timezone.localdate(),
-        'staff_name': _staff_name(request.user),
-        'drivers': _drivers(),
-    })
+    response = HttpResponse(content_type='text/csv')
+    response['Content-Disposition'] = f'attachment; filename="containers_{timezone.localdate():%Y%m%d}.csv"'
+    cms_csv.write_containers(response, qs)
+    cms_audit.record(request, 'exported', f'Exported {qs.count()} container(s) to CSV',
+                     label='Containers list', source=_filters_text(f))
+    return response
 
 
 @login_required
 @role_required(*CMS_ROLES)
 def container_add(request):
+    """Add a container. From the home page's Add panel (`from_panel`), errors show in the panel
+    and a saved container takes you back to the list you were on."""
+    from_panel = request.method == 'POST' and 'from_panel' in request.POST
     initial = {'arrival_date': timezone.localdate()}
     if request.GET.get('yard', '').isdigit():
         initial['yard'] = request.GET['yard']
@@ -341,9 +204,13 @@ def container_add(request):
                          container.code, {k: ['', v] for k, v in cms_audit.snapshot(container).items()
                                           if v and k != 'Returned'})
         messages.success(request, f'{container.code} added to {container.yard}.')
+        if from_panel:
+            return redirect(_safe_next(request, 'cms_dashboard'))
         if 'save_another' in request.POST:
             return redirect(f"{reverse('cms_container_add')}?yard={container.yard_id}")
-        return redirect('cms_containers')
+        return redirect('cms_dashboard')
+    if from_panel:
+        return _home(request, add_form=form)
     return render(request, 'cms/container_form.html', {'form': form, 'container': None, 'drivers': _drivers(),
                                                        'next': ''})
 
@@ -361,7 +228,7 @@ def container_edit(request, pk):
             cms_audit.record(request, 'container_edited', f'{container.code} edited: {", ".join(changes)}',
                              container, container.code, changes)
         messages.success(request, f'{container.code} updated.')
-        return redirect(_safe_next(request, 'cms_containers'))
+        return redirect(_safe_next(request, 'cms_dashboard'))
     history = CmsContainer.objects.filter(code=container.code).exclude(pk=pk) \
         .select_related('yard', 'owner').prefetch_related('returns')
     return render(request, 'cms/container_form.html', {
@@ -373,7 +240,7 @@ def container_edit(request, pk):
         'active_yards': Yard.objects.filter(is_active=True),
         'return_form': ContainerReturnForm(initial={'returned_date': timezone.localdate(),
                                                     'staff_name': _staff_name(request.user)}),
-        'next': _safe_next(request, 'cms_containers') if request.GET.get('next') else '',
+        'next': _safe_next(request, 'cms_dashboard') if request.GET.get('next') else '',
         'drivers': _drivers(),
         'today': timezone.localdate(),
         'staff_name': _staff_name(request.user),
@@ -394,7 +261,7 @@ def container_delete(request, pk):
     _log_delete(request, container)
     container.delete()
     messages.success(request, f'{container.code} deleted.')
-    return redirect(_safe_next(request, 'cms_containers'))
+    return redirect(_safe_next(request, 'cms_dashboard'))
 
 
 @login_required
@@ -416,7 +283,7 @@ def container_transfer(request, pk):
         cms_csv.transfer(container, d['to_yard'], d['transferred_date'], d['driver'].strip(),
                          d['staff_name'].strip(), d['note'].strip(), request.user, request=request)
         messages.success(request, f'{container.code} transferred from {from_yard} to {d["to_yard"]}.')
-    return redirect(_safe_next(request, 'cms_containers'))
+    return redirect(_safe_next(request, 'cms_dashboard'))
 
 
 @login_required
@@ -434,7 +301,7 @@ def container_return(request, pk):
                               form.cleaned_data['staff_name'].strip(), form.cleaned_data['driver'].strip(),
                               request.user, request=request)
         messages.success(request, f'{container.code} returned to the wharf.')
-    return redirect(_safe_next(request, 'cms_containers'))
+    return redirect(_safe_next(request, 'cms_dashboard'))
 
 
 @login_required
@@ -444,7 +311,7 @@ def container_bulk(request):
     ids = [i for i in request.POST.getlist('ids') if i.isdigit()]
     action = request.POST.get('action')
     containers = CmsContainer.objects.filter(pk__in=ids)
-    nxt = _safe_next(request, 'cms_containers')
+    nxt = _safe_next(request, 'cms_dashboard')
     if not ids:
         messages.warning(request, 'Tick at least one container first.')
         return redirect(nxt)
@@ -528,7 +395,7 @@ def container_import(request):
         if errors:
             parts.append(f'{len(errors)} row(s) with errors skipped')
         messages.success(request, 'Import complete — ' + ', '.join(parts) + '.')
-        return redirect('cms_containers')
+        return redirect('cms_dashboard')
 
     context = {'columns': cms_csv.COLUMNS, 'yards': Yard.objects.filter(is_active=True),
                'owners': ShippingLine.objects.all()}
@@ -692,7 +559,7 @@ def _atlas_payload():
         'id': y.pk, 'code': y.code, 'description': y.description, 'lat': y.latitude, 'lng': y.longitude,
         'total': 0, 'full': 0, 'storage': 0, 'empty': 0, 'overdue': 0, 'due_week': 0,
         'owners': Counter(), 'containers': [],
-        'list_url': f"{reverse('cms_containers')}?yard={y.pk}",
+        'list_url': f"{reverse('cms_dashboard')}?yard={y.pk}",
         'add_url': f"{reverse('cms_container_add')}?yard={y.pk}",
         'move_url': reverse('cms_yard_move', args=[y.pk]),
     } for y in Yard.objects.all()}

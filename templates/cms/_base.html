@@ -5,8 +5,7 @@
 {% with n=request.resolver_match.url_name %}
 <div class="cms">
   <nav class="cms-tabs" aria-label="Container management">
-    <a class="cms-tab{% if n == 'cms_dashboard' %} active{% endif %}" href="{% url 'cms_dashboard' %}">📊 Dashboard</a>
-    <a class="cms-tab{% if n == 'cms_containers' or 'cms_container_' in n %} active{% endif %}" href="{% url 'cms_containers' %}">🚢 Containers</a>
+    <a class="cms-tab{% if n == 'cms_dashboard' or 'cms_container_' in n %} active{% endif %}" href="{% url 'cms_dashboard' %}">🚢 Containers</a>
     <a class="cms-tab{% if 'cms_shipping' in n %} active{% endif %}" href="{% url 'cms_shipping' %}">⚓ Shipping</a>
     <a class="cms-tab{% if 'cms_return' in n %} active{% endif %}" href="{% url 'cms_returns' %}">↩️ Returned Containers</a>
     <a class="cms-tab{% if n == 'cms_atlas' %} active{% endif %}" href="{% url 'cms_atlas' %}">🗺️ Ah Liki Atlas</a>

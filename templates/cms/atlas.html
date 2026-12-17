@@ -120,7 +120,7 @@
   const DATA = {{ atlas_json|safe }};
   const FOCUS = "{{ focus|escapejs }}";
   const CSRF = document.querySelector('[name=csrfmiddlewaretoken]').value;
-  const CONTAINERS_URL = "{% url 'cms_containers' %}";
+  const CONTAINERS_URL = "{% url 'cms_dashboard' %}";
   const COLORS = { full: '#2a78d6', storage: '#eb6834', empty: '#1baf7a' };
   const LABELS = { full: 'Full', storage: 'Storage', empty: 'Empty' };
   const UPOLU = L.latLngBounds([-14.08, -172.08], [-13.77, -171.40]);
