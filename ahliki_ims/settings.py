@@ -42,6 +42,12 @@ CSRF_TRUSTED_ORIGINS = env_list('DJANGO_CSRF_TRUSTED_ORIGINS') + [f'https://{h}'
 QR_BASE_URL = (os.environ.get('QR_BASE_URL', '')
                or (f'https://{AZURE_HOSTS[0]}' if AZURE_HOSTS else '')).rstrip('/')
 
+# Our own cookie names. When the office install moved from https://<IP> to http://<IP>:8080, browsers
+# kept the old HTTPS-only "csrftoken"/"sessionid" cookies (cookies ignore the port) and refused to let
+# the http site replace them, so every login failed with "CSRF cookie not set". New names sidestep them.
+SESSION_COOKIE_NAME = 'ims_session'
+CSRF_COOKIE_NAME = 'ims_csrftoken'
+
 # HTTPS. Azure ends TLS in front of the app and passes the original scheme in X-Forwarded-Proto.
 # On by default on Azure; the office Docker install stays on plain http unless DJANGO_HTTPS=true.
 if env_bool('DJANGO_HTTPS', ON_AZURE):

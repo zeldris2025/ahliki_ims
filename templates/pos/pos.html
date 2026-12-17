@@ -580,7 +580,7 @@ async function submitSale() {
     payment_method: document.getElementById('finalPayment').value,
     notes: document.getElementById('saleNotes').value,
   };
-  const res = await fetch('/pos/complete/', { method:'POST', headers:{'Content-Type':'application/json','X-CSRFToken':getCookie('csrftoken')}, body: JSON.stringify(payload) });
+  const res = await fetch('/pos/complete/', { method:'POST', headers:{'Content-Type':'application/json','X-CSRFToken':'{{ csrf_token }}'}, body: JSON.stringify(payload) });
   const data = await res.json();
   if (data.success) {
     closeModal('completeModal');
@@ -630,7 +630,7 @@ async function submitQuote() {
     valid_until: document.getElementById('quoteValidUntil').value,
     notes: document.getElementById('quoteNotes').value,
   };
-  const res = await fetch('/quotes/new/', { method:'POST', headers:{'Content-Type':'application/json','X-CSRFToken':getCookie('csrftoken')}, body: JSON.stringify(payload) });
+  const res = await fetch('/quotes/new/', { method:'POST', headers:{'Content-Type':'application/json','X-CSRFToken':'{{ csrf_token }}'}, body: JSON.stringify(payload) });
   const data = await res.json();
   if (data.success) {
     closeModal('quoteModal');
@@ -653,11 +653,11 @@ async function submitInvoice() {
     account_number: document.getElementById('accountNumber').value,
     notes: document.getElementById('invoiceNotes').value,
   };
-  const qres = await fetch('/quotes/new/', { method:'POST', headers:{'Content-Type':'application/json','X-CSRFToken':getCookie('csrftoken')}, body: JSON.stringify(payload) });
+  const qres = await fetch('/quotes/new/', { method:'POST', headers:{'Content-Type':'application/json','X-CSRFToken':'{{ csrf_token }}'}, body: JSON.stringify(payload) });
   const qdata = await qres.json();
   if (!qdata.success) { alert('Error: ' + qdata.error); return; }
   // Convert to invoice
-  const ires = await fetch('/quotes/' + qdata.quote_id + '/convert/', { method:'POST', headers:{'X-CSRFToken':getCookie('csrftoken')} });
+  const ires = await fetch('/quotes/' + qdata.quote_id + '/convert/', { method:'POST', headers:{'X-CSRFToken':'{{ csrf_token }}'} });
   if (ires.redirected || ires.ok) {
     closeModal('invoiceModal');
     cart = []; renderCart();
