@@ -1,11 +1,11 @@
 # Running Ah Liki IMS in Docker
 
-The app runs in one container (Django + gunicorn) and is opened over HTTPS on port 443 at **https://10.10.8.49**
-(no port needed — 443 is the browser's default for https).
+The app runs in one container (Django + gunicorn) and is opened on port 8080 at **http://10.10.9.88:8080**
+(this PC's IP address, then `:8080`).
 
 ## First start
 
-1. **Stop the old server** that is using port 8080 (the `python manage.py runserver` window — press Ctrl+C).
+1. **Stop the old server** if it is using port 8080 (the `python manage.py runserver` window — press Ctrl+C).
    Do this *before* step 2 so no one adds data to the old database after it has been copied.
 2. In this folder, run:
 
@@ -13,7 +13,7 @@ The app runs in one container (Django + gunicorn) and is opened over HTTPS on po
    docker compose up -d --build
    ```
 
-3. Open **https://10.10.8.49** and log in with your usual username and password.
+3. Open **http://10.10.9.88:8080** and log in with your usual username and password.
 
 On the first start the container copies `db.sqlite3` (and any `media/` uploads) into the `docker-data/` folder,
 so everything you had carries across. From then on **`docker-data/` is the live database** —
@@ -64,27 +64,33 @@ To back up, stop the app (`docker compose down`), copy the `docker-data` folder 
 
 `.env` holds the settings (it is git-ignored; `.env.example` is the template):
 
-- `APP_PORT` — port on this machine (no longer used — the port is fixed at `443` in docker-compose.yml).
+- `APP_PORT` — not used: the port is fixed at `8080` in docker-compose.yml.
 - `DJANGO_SECRET_KEY` — already generated; keep it private.
 - `DJANGO_ALLOWED_HOSTS` / `DJANGO_CSRF_TRUSTED_ORIGINS` — the addresses people type in the browser.
   **If the PC's IP or the port changes, update both**, otherwise logins fail with "CSRF verification failed".
   Then run `docker compose up -d`.
 
-## HTTPS certificate
+## HTTPS
 
-On its first start the container makes a self-signed certificate in `docker-data/certs/` covering the
-addresses in `DJANGO_ALLOWED_HOSTS`. Browsers show a one-time "Your connection isn't private" warning —
-click **Advanced → Continue** on each PC/phone. To use a real certificate, replace
-`docker-data/certs/server.crt` and `server.key` and run `docker compose restart`. After adding a new
-address to `DJANGO_ALLOWED_HOSTS`, delete both files and restart so a new certificate covers it.
+The app is served over plain HTTP on the office network. To serve HTTPS instead, add these to `environment:`
+in docker-compose.yml, set `DJANGO_HTTPS: "true"`, change the `http://` addresses in
+`DJANGO_CSRF_TRUSTED_ORIGINS` to `https://`, and run `docker compose up -d`:
+
+```
+TLS_CERT_FILE: /app/data/certs/server.crt
+TLS_KEY_FILE: /app/data/certs/server.key
+```
+
+The container then makes a self-signed certificate in `docker-data/certs/` (browsers show a one-time
+"Your connection isn't private" warning). To use a real certificate, replace `server.crt` and `server.key`.
 
 ## Opening it from other computers
 
-Other PCs on the network use **https://10.10.8.49**. If they cannot connect, allow the port through
+Other PCs on the network use **http://10.10.9.88:8080**. If they cannot connect, allow the port through
 Windows Firewall (PowerShell as Administrator):
 
 ```
-New-NetFirewallRule -DisplayName "Ah Liki IMS HTTPS" -Direction Inbound -Protocol TCP -LocalPort 443 -Action Allow
+New-NetFirewallRule -DisplayName "Ah Liki IMS" -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow
 ```
 
 Give this PC a fixed IP (DHCP reservation on the router) so the address does not change.
