@@ -19,10 +19,11 @@ def _plan_limited(*args, **kwargs):
 @override_settings(TERMINAL49_API_KEY='test-key')
 class ShipmentTrackingTests(TestCase):
     def setUp(self):
-        self.broker = User.objects.create_user('broker', password='pw')
-        self.broker.profile.role = 'custom_broker'
-        self.broker.profile.save()
-        self.client.login(username='broker', password='pw')
+        # Shipments are tracked and manifests lodged by the warehouse; the customs broker works in the CMS.
+        self.warehouse = User.objects.create_user('warehouse', password='pw')
+        self.warehouse.profile.role = 'warehouse'
+        self.warehouse.profile.save()
+        self.client.login(username='warehouse', password='pw')
         self.supplier = Supplier.objects.create(name='Fonterra')
 
     def _track(self, **extra):
@@ -139,14 +140,15 @@ class ShipmentTrackingTests(TestCase):
         self.assertEqual(data['ships'], [])
         self.assertEqual(data['unplaced'][0]['number'], 'BL2')
 
-    def test_broker_pages_render(self):
+    def test_tracking_pages_render(self):
         t = ShipmentTracking.objects.create(request_number='BL3', origin_port='NZAKL', supplier=self.supplier,
                                             container_numbers='ABCU1234560')
-        for url in [reverse('container_list'), reverse('track_list'), reverse('track_edit', args=[t.pk]),
+        for url in [reverse('warehouse_container_list'), reverse('track_list'), reverse('track_edit', args=[t.pk]),
                     reverse('atlas'), f"{reverse('container_create')}?tracking={t.pk}"]:
             self.assertEqual(self.client.get(url).status_code, 200, url)
-        resp = self.client.get(reverse('container_list'))
-        self.assertContains(resp, 'BL3')
+        # The old broker list now opens Warehouse → Containers.
+        self.assertRedirects(self.client.get(reverse('container_list')), reverse('warehouse_container_list'))
+        self.assertContains(self.client.get(reverse('track_list')), 'BL3')
         self.assertContains(self.client.get(f"{reverse('container_create')}?tracking={t.pk}"), 'value="ABCU1234560"')
 
     def test_lodging_from_tracking_marks_it_arrived(self):
@@ -173,8 +175,13 @@ class ShipmentTrackingTests(TestCase):
         self.assertContains(page, f'<option value="{new.pk}" selected>')
 
     def test_broker_cannot_reach_warehouse_only_pages(self):
-        resp = self.client.get(reverse('warehouse_container_list'))
-        self.assertRedirects(resp, reverse('container_list'))
+        broker = User.objects.create_user('broker', password='pw')
+        broker.profile.role = 'custom_broker'
+        broker.profile.save()
+        self.client.login(username='broker', password='pw')
+        for name in ['warehouse_container_list', 'container_create', 'track_list', 'atlas', 'atlas_data']:
+            with self.subTest(page=name):
+                self.assertRedirects(self.client.get(reverse(name)), reverse('cms_dashboard'))
 
 
 @override_settings(TERMINAL49_API_KEY='test-key', TRACKING_AUTO_REFRESH_HOURS=4)

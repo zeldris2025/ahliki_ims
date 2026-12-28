@@ -35,8 +35,8 @@ class CmsTests(TestCase):
 
     def test_broker_lands_on_cms_and_old_pages_are_closed(self):
         self.assertRedirects(self.client.get('/'), reverse('cms_dashboard'))
-        self.assertRedirects(self.client.get(reverse('container_list')), reverse('cms_dashboard'),
-                             fetch_redirect_response=False)
+        # The old list forwards to Warehouse → Containers, which sends the broker back to the CMS.
+        self.assertRedirects(self.client.get(reverse('container_list'), follow=True), reverse('cms_dashboard'))
 
     def test_every_page_renders(self):
         c = self._container(driver='Sione')
