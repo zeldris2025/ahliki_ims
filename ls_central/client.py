@@ -189,6 +189,16 @@ class LsCentralClient:
                 names[row.get('number')] = row.get('displayName') or ''
         return names
 
+    def company_information(self):
+        """The company's own name, address and contact details: the letterhead of its invoices."""
+        rows = self.get_all(f'companies({self.company_id()})/companyInformation')
+        return rows[0] if rows else {}
+
+    def payment_terms(self):
+        """{payment terms id: description} for every payment term (e.g. 'Net 14 days')."""
+        rows = self.get_all(f'companies({self.company_id()})/paymentTerms', {'$select': 'id,code,displayName'})
+        return {r['id']: r.get('displayName') or r.get('code') or '' for r in rows if r.get('id')}
+
     def sales_invoices(self, since):
         """Sales invoices dated on or after `since` (a date), each with its lines."""
         return self.get_all(f'companies({self.company_id()})/salesInvoices', {

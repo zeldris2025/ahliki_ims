@@ -1194,3 +1194,171 @@ class LiveWatchTests(TestCase):
         self.assertFalse(watch.is_live(now + 120))
         with override_settings(LS_CENTRAL_WATCH_SECONDS=0):
             self.assertFalse(watch.is_live(now))
+
+
+class LetterheadClient(FakeClient):
+    """A client that can also read payment terms and the company information, like LS Central."""
+
+    def payment_terms(self):
+        return {'pt-14': 'Net 14 days'}
+
+    def company_information(self):
+        return {'displayName': 'Ah Liki Wholesale', 'addressLine1': 'Vaitele Industrial Estate',
+                'country': 'WS', 'website': 'www.ahliki.ws', 'picture@odata.mediaReadLink': 'ignored'}
+
+
+def full_invoice(**extra):
+    """A back-office invoice with the header fields LS Central fills in for Ah Liki."""
+    fields = dict(
+        paymentTermsId='pt-14', billToName='Apia Mini Mart Ltd', billToCustomerNumber='C0042',
+        billToAddressLine1='Beach Road', billToCity='Apia', billToCountry='WS',
+        shipToName='Apia Mini Mart Vaitele', shipToContact='Sina', shipToAddressLine1='Main Road',
+        shipToCity='Vaitele', shipToCountry='WS', externalDocumentNumber='PO-778',
+        customerPurchaseOrderReference='REF-99', postingDate='2026-12-02', currencyCode='WST',
+        totalAmountExcludingTax=200.0, remainingAmount=230.0, phoneNumber='685 22334',
+        shortcutDimension2Code='MINIMART', orderId='00000000-0000-0000-0000-000000000000',
+        lines=[{'lineType': 'Item', 'lineObjectNumber': 'RICE10', 'description': 'Rice 10kg', 'quantity': 4,
+                'unitPrice': 50.0, 'discountPercent': 0, 'unitOfMeasureCode': 'BAG', 'taxPercent': 15,
+                'shipmentDate': '2026-12-03', 'netAmount': 200.0}])
+    fields.update(extra)
+    return ls_invoice(**fields)
+
+
+@override_settings(**KEYS)
+class InvoiceDocumentTests(TestCase):
+    def setUp(self):
+        Product.objects.create(sku='RICE10', name='Rice 10kg', unit_price=Decimal('50'))
+        user = User.objects.create_user('disp', password='pw')
+        UserProfile.objects.update_or_create(user=user, defaults={'role': 'wms_dispatcher', 'sites': 'HDQ'})
+        self.client.force_login(user)
+
+    def test_every_header_field_is_kept_on_import(self):
+        sync_invoices(client=LetterheadClient([full_invoice()]))
+        record = LsCentralInvoice.objects.get()
+        header = record.header
+        self.assertEqual(header['billToAddressLine1'], 'Beach Road')
+        self.assertEqual(header['externalDocumentNumber'], 'PO-778')
+        self.assertEqual(header['shortcutDimension2Code'], 'MINIMART')
+        self.assertEqual(header['paymentTerms'], 'Net 14 days')
+        self.assertEqual(header['company'], {'displayName': 'Ah Liki Wholesale',
+                                             'addressLine1': 'Vaitele Industrial Estate',
+                                             'country': 'WS', 'website': 'www.ahliki.ws'})
+        self.assertNotIn('orderId', header)              # empty GUIDs are left out
+        self.assertNotIn('salesInvoiceLines', header)    # lines are kept separately
+        self.assertEqual(record.invoice.payment_terms, 'Net 14 days')
+        self.assertEqual((record.lines[0]['tax_percent'], record.lines[0]['shipment_date']), ('15', '2026-12-03'))
+
+    def test_document_is_laid_out_like_the_ls_central_invoice(self):
+        sync_invoices(client=LetterheadClient([full_invoice()]))
+        invoice = Invoice.objects.get()
+        page = self.client.get(reverse('invoice_detail', args=[invoice.pk])).content.decode()
+        for text in ('Sales Invoice', 'Ah Liki Wholesale', 'Vaitele Industrial Estate', 'www.ahliki.ws',
+                     'Bill-to', 'Apia Mini Mart Ltd', 'Beach Road', 'Apia', 'Samoa',
+                     'Ship-to', 'Apia Mini Mart Vaitele', 'Attn: Sina', 'Main Road',
+                     'Your Reference', 'PO-778', 'Customer PO No.', 'REF-99', 'Payment Terms', 'Net 14 days',
+                     'Posting Date', '02 Dec 2026', 'Shipment Date', '03 Dec 2026', 'Customer Group', 'MINIMART',
+                     'VAGST %', 'Subtotal excl. VAGST', 'SAT$200.00', 'VAGST 15%', 'Total incl. VAGST',
+                     'SAT$230.00', 'Print invoice'):
+            self.assertIn(text, page)
+        self.assertNotIn('Currency', page)          # the local currency is not spelled out
+        self.assertNotIn('Remaining Amount', page)  # nothing paid yet: same as the total
+
+    def test_dispatch_page_shows_the_same_document(self):
+        sync_invoices(client=LetterheadClient([full_invoice()]))
+        page = self.client.get(reverse('warehouse_dispatch_detail', args=[Invoice.objects.get().pk]))
+        self.assertContains(page, 'Apia Mini Mart Vaitele')
+        self.assertContains(page, 'Net 14 days')
+
+    def test_invoice_imported_before_headers_were_kept_is_filled_in_on_the_next_sync(self):
+        sync_invoices(client=LetterheadClient([full_invoice()]))
+        LsCentralInvoice.objects.update(header={})
+        Invoice.objects.update(payment_terms='')
+        sync_invoices(client=LetterheadClient([full_invoice()]))
+        record = LsCentralInvoice.objects.get()
+        self.assertEqual(record.header['shipToName'], 'Apia Mini Mart Vaitele')
+        self.assertEqual(record.invoice.payment_terms, 'Net 14 days')
+
+    def test_header_changes_in_ls_central_are_picked_up(self):
+        sync_invoices(client=LetterheadClient([full_invoice()]))
+        sync_invoices(client=LetterheadClient([full_invoice(remainingAmount=30.0, status='Open')]))
+        self.assertEqual(LsCentralInvoice.objects.get().header['remainingAmount'], 30.0)
+        page = self.client.get(reverse('invoice_detail', args=[Invoice.objects.get().pk]))
+        self.assertContains(page, 'Remaining Amount')
+
+    def test_letterhead_and_terms_are_asked_once_per_sync(self):
+        class Counting(LetterheadClient):
+            calls = 0
+
+            def company_information(self):
+                Counting.calls += 1
+                return super().company_information()
+        sync_invoices(client=Counting([full_invoice(number='SI-1'), full_invoice(number='SI-2')]))
+        self.assertEqual(Counting.calls, 1)
+
+    def test_refused_letterhead_does_not_stop_the_import(self):
+        class Refusing(LetterheadClient):
+            def company_information(self):
+                raise LsCentralError('The app has no permission to read this data (403)')
+        run = sync_invoices(client=Refusing([full_invoice()]))
+        self.assertTrue(run.ok)
+        self.assertNotIn('company', LsCentralInvoice.objects.get().header)
+        page = self.client.get(reverse('invoice_detail', args=[Invoice.objects.get().pk]))
+        self.assertContains(page, 'Ah Liki Wholesale')      # the default letterhead
+
+    def test_store_sale_with_decimal_amounts_is_stored(self):
+        from .pos import pos_invoices, save_invoices
+        save_invoices(pos_invoices(FakeLedgers(), timezone.localdate()))
+        header = LsCentralInvoice.objects.get(ls_number='HDQ-HDQ02-14375').header
+        self.assertEqual(header['totalAmountIncludingTax'], '115')
+        page = self.client.get(reverse('invoice_detail', args=[Invoice.objects.get(invoice_number='HDQ-HDQ02-14375').pk]))
+        self.assertContains(page, 'Bill-to')
+        self.assertNotContains(page, 'Ship-to')
+
+    def test_fill_command_completes_older_invoices(self):
+        from django.core.management import call_command
+        from io import StringIO
+        sync_invoices(client=LetterheadClient([full_invoice()]))
+        LsCentralInvoice.objects.update(header={})
+
+        class Lookup(LetterheadClient):
+            def sales_invoices_where(self, where):     # "number eq 'SI-1001'" (or several, joined by or)
+                wanted = {part.split(' eq ')[1].strip("'") for part in where.split(' or ')}
+                return [d for d in self.docs if d['number'] in wanted]
+        out = StringIO()
+        with mock.patch('ls_central.management.commands.fill_ls_central_invoices.LsCentralClient.from_settings',
+                        return_value=Lookup([full_invoice()])):
+            call_command('fill_ls_central_invoices', stdout=out)
+        self.assertIn('1 invoice filled in.', out.getvalue())
+        self.assertEqual(LsCentralInvoice.objects.get().header['billToCity'], 'Apia')
+
+    def test_fill_command_adds_missing_lines_without_touching_dispatched_items(self):
+        from django.core.management import call_command
+        from io import StringIO
+        sync_invoices(client=LetterheadClient([full_invoice()]))
+        LsCentralInvoice.objects.update(header={}, lines=[])
+        Invoice.objects.update(dispatch_status='dispatched')
+        items_before = list(Invoice.objects.get().items.values_list('pk', 'quantity'))
+
+        class Lookup(LetterheadClient):
+            def sales_invoices_where(self, where):
+                wanted = {part.split(' eq ')[1].strip("'") for part in where.split(' or ')}
+                return [d for d in self.docs if d['number'] in wanted]
+        with mock.patch('ls_central.management.commands.fill_ls_central_invoices.LsCentralClient.from_settings',
+                        return_value=Lookup([full_invoice()])):
+            call_command('fill_ls_central_invoices', stdout=StringIO())
+        record = LsCentralInvoice.objects.get()
+        self.assertEqual([line['description'] for line in record.lines], ['Rice 10kg'])
+        self.assertEqual(list(record.invoice.items.values_list('pk', 'quantity')), items_before)
+
+    def test_placeholder_phone_and_repeated_po_number_are_left_out(self):
+        sync_invoices(client=LetterheadClient([full_invoice(
+            phoneNumber='(000) 000-0000', externalDocumentNumber='REF-5', customerPurchaseOrderReference='REF-5')]))
+        page = self.client.get(reverse('invoice_detail', args=[Invoice.objects.get().pk])).content.decode()
+        self.assertNotIn('Phone No.', page)
+        self.assertNotIn('Customer PO No.', page)
+        self.assertEqual(page.count('REF-5'), 1)
+
+    def test_remaining_amount_shows_only_for_a_part_payment(self):
+        sync_invoices(client=LetterheadClient([full_invoice(remainingAmount=0)]))
+        page = self.client.get(reverse('invoice_detail', args=[Invoice.objects.get().pk]))
+        self.assertNotContains(page, 'Remaining Amount')     # LS Central reports 0 on open invoices too

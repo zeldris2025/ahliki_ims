@@ -1,82 +1,133 @@
+{% load static %}
 {% if record %}
+<link rel="stylesheet" href="{% static 'ls_central/invoice.css' %}">
 {% if collapsible %}
-<style>
-  .ls-doc > summary { list-style:none; cursor:pointer; }
-  .ls-doc > summary::-webkit-details-marker { display:none; }
-  .ls-doc > summary .ls-doc-chevron { display:inline-block; transition:transform .15s; }
-  .ls-doc[open] > summary .ls-doc-chevron { transform:rotate(90deg); }
-  .ls-doc:not([open]) > summary.card-header { border-bottom:none; }
-</style>
 <details class="card ls-doc" style="margin-bottom:16px"{% if open %} open{% endif %}>
   <summary class="card-header" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
     <h2><span class="ls-doc-chevron">▸</span> 📄 Invoice Document</h2>
     <span style="font-size:13px;color:var(--gray-500)">{{ line_count }} line{{ line_count|pluralize }} · SAT${{ invoice.total_amount|floatformat:2 }} · <span class="badge badge-blue">LS Central</span></span>
   </summary>
 {% else %}
-<div class="card" style="margin-bottom:16px">
+<div class="card ls-doc-card" style="margin-bottom:16px">
   <div class="card-header" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
     <h2>📄 Invoice Document</h2>
     <span class="badge badge-blue">LS Central</span>
   </div>
 {% endif %}
-  <div class="card-body">
-    <div style="display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:16px">
-      <div>
-        <div style="font-size:12px;color:var(--gray-500);text-transform:uppercase;letter-spacing:0.04em">Bill to</div>
-        <div style="font-weight:700">{{ invoice.customer_name|default:"Walk-in" }}</div>
-        {% if invoice.account_number %}<div style="font-size:13px;color:var(--gray-500)">Account {{ invoice.account_number }}</div>{% endif %}
-      </div>
-      <div style="text-align:right;font-size:13px">
-        <div style="font-size:12px;color:var(--gray-500);text-transform:uppercase;letter-spacing:0.04em">Sales invoice</div>
-        <div style="font-weight:700;font-size:15px">{{ record.ls_number }}</div>
-        {% if record.receipt_no %}<div>Till receipt {{ record.receipt_no }}</div>{% endif %}
-        {% if record.invoice_date %}<div>Date {{ record.invoice_date|date:"d M Y" }}</div>{% endif %}
-        {% if invoice.due_date %}<div>Due {{ invoice.due_date|date:"d M Y" }}</div>{% endif %}
-        {% if invoice.salesperson %}<div>Salesperson {{ invoice.salesperson }}</div>{% endif %}
-        {% if record.ls_status %}<div>Status {{ record.ls_status }}</div>{% endif %}
-      </div>
+  <div class="ls-sheet">
+    <div class="ls-sheet-tools">
+      <button type="button" class="btn btn-secondary btn-sm" onclick="lsPrintInvoice(this)">🖨 Print invoice</button>
     </div>
-  </div>
-  <div class="table-wrap">
-    <table>
-      <thead><tr><th>Item No.</th><th>Description</th><th style="text-align:right">Qty</th><th>Unit</th><th style="text-align:right">Unit Price</th><th style="text-align:right">Disc%</th><th style="text-align:right">Amount</th></tr></thead>
-      <tbody>
-      {% for line in lines %}
-        {% if line.line_type == 'Comment' %}
-        <tr><td></td><td colspan="6" style="color:var(--gray-500);font-style:italic">{{ line.description }}</td></tr>
-        {% else %}
-        <tr{% if line.unmatched %} style="background:#fffbeb"{% endif %}>
-          <td><code>{{ line.item_no|default:"—" }}</code></td>
-          <td>{{ line.description }}
-            {% if line.sku %}<div style="font-size:11px;color:var(--gray-500)">Catalogue: {{ line.sku }}</div>
-            {% elif line.non_stock %}<div style="font-size:11px;color:var(--gray-500)">Non-stock item (service / charge) — nothing to pick</div>
-            {% elif line.unmatched %}<div><span class="badge badge-amber" style="font-size:10px">Not in catalogue — pick manually</span></div>{% endif %}
-          </td>
-          <td style="text-align:right">{{ line.quantity|floatformat:"-2" }}</td>
-          <td>{{ line.unit }}</td>
-          <td style="text-align:right">{% if line.unit_price %}{{ line.unit_price|floatformat:2 }}{% else %}—{% endif %}</td>
-          <td style="text-align:right">{% if line.discount_percent and line.discount_percent|floatformat:2 != "0.00" %}{{ line.discount_percent|floatformat:"-2" }}%{% else %}—{% endif %}</td>
-          <td style="text-align:right">{{ line.amount|floatformat:2 }}</td>
-        </tr>
-        {% endif %}
-      {% empty %}
-        {% for u in unmatched %}
-        <tr style="background:#fffbeb">
-          <td><code>{{ u.item_no|default:"—" }}</code></td>
-          <td>{{ u.description }} <div><span class="badge badge-amber" style="font-size:10px">Not in catalogue — pick manually</span></div></td>
-          <td style="text-align:right">{{ u.quantity|floatformat:"-2" }}</td><td>{{ u.unit }}</td><td></td><td></td><td></td>
-        </tr>
-        {% empty %}
-        <tr><td colspan="7" style="text-align:center;color:var(--gray-400);padding:20px">The invoice lines will appear after the next LS Central sync.</td></tr>
+
+    <header class="ls-letterhead">
+      <div>
+        <div class="ls-doc-title">Sales Invoice{% if record.ls_status|lower == 'draft' %} <span class="ls-draft">Draft</span>{% endif %}</div>
+        <div class="ls-doc-number">{{ record.ls_number }}</div>
+      </div>
+      <div class="ls-company">
+        <img src="{% static 'image/ahliki_logo.png' %}" alt="" class="ls-logo">
+        <div>
+          <strong>{{ company_name }}</strong>
+          {% for line in company_address %}<div>{{ line }}</div>{% endfor %}
+          {% if company.phoneNumber %}<div>Phone {{ company.phoneNumber }}</div>{% endif %}
+          {% if company.email %}<div>{{ company.email }}</div>{% endif %}
+          {% if company.website %}<div>{{ company.website }}</div>{% endif %}
+          {% if company.taxRegistrationNumber %}<div>TIN {{ company.taxRegistrationNumber }}</div>{% endif %}
+        </div>
+      </div>
+    </header>
+
+    <section class="ls-parties">
+      <div class="ls-party">
+        <div class="ls-label">Bill-to</div>
+        {% for line in bill_to %}<div{% if forloop.first %} class="ls-party-name"{% endif %}>{{ line }}</div>{% endfor %}
+      </div>
+      {% if ship_to %}
+      <div class="ls-party">
+        <div class="ls-label">Ship-to</div>
+        {% for line in ship_to %}<div{% if forloop.first %} class="ls-party-name"{% endif %}>{{ line }}</div>{% endfor %}
+      </div>
+      {% endif %}
+      <dl class="ls-details">
+        {% for label, value in details %}
+        <dt>{{ label }}</dt><dd>{% if value.year %}{{ value|date:"d M Y" }}{% else %}{{ value }}{% endif %}</dd>
         {% endfor %}
-      {% endfor %}
-      </tbody>
-      <tfoot>
-        <tr><td colspan="6" style="text-align:right;padding:8px 14px;color:var(--gray-500)">Subtotal</td><td style="text-align:right;padding:8px 14px">SAT${{ subtotal|floatformat:2 }}</td></tr>
-        <tr><td colspan="6" style="text-align:right;padding:4px 14px;color:var(--gray-500)">VAGST</td><td style="text-align:right;padding:4px 14px">SAT${{ invoice.tax_amount|floatformat:2 }}</td></tr>
-        <tr style="border-top:2px solid var(--gray-200)"><td colspan="6" style="text-align:right;font-weight:700;padding:10px 14px">TOTAL</td><td style="text-align:right;font-weight:800;font-size:16px;padding:10px 14px">SAT${{ invoice.total_amount|floatformat:2 }}</td></tr>
-      </tfoot>
-    </table>
+        <dt>Status</dt><dd>{{ record.ls_status|default:"—" }}</dd>
+      </dl>
+    </section>
+
+    <div class="table-wrap">
+      <table class="ls-lines">
+        <thead><tr>
+          <th>No.</th><th>Description</th><th class="num">Qty</th><th>Unit</th>
+          <th class="num">Unit Price{% if not prices_include_tax %}<small>excl. VAGST</small>{% endif %}</th><th class="num">Disc. %</th>
+          {% if show_tax_column %}<th class="num">VAGST %</th>{% endif %}
+          <th class="num">Amount</th>
+        </tr></thead>
+        <tbody>
+        {% for line in lines %}
+          {% if line.line_type == 'Comment' %}
+          <tr class="ls-comment"><td></td><td colspan="{% if show_tax_column %}7{% else %}6{% endif %}">{{ line.description }}</td></tr>
+          {% else %}
+          <tr{% if line.unmatched %} class="ls-unmatched"{% endif %}>
+            <td><code>{{ line.item_no|default:"—" }}</code></td>
+            <td class="ls-desc">{{ line.description }}
+              {% if line.sku %}<div class="ls-note">Catalogue: {{ line.sku }}</div>
+              {% elif line.non_stock %}<div class="ls-note">Non-stock item (service / charge) — nothing to pick</div>
+              {% elif line.unmatched %}<div><span class="badge badge-amber" style="font-size:10px">Not in catalogue — pick manually</span></div>{% endif %}
+            </td>
+            <td class="num">{{ line.quantity|floatformat:"-2" }}</td>
+            <td>{{ line.unit }}</td>
+            <td class="num">{% if line.unit_price %}{{ line.unit_price|floatformat:2 }}{% else %}—{% endif %}</td>
+            <td class="num">{% if line.discount_percent and line.discount_percent|floatformat:2 != "0.00" %}{{ line.discount_percent|floatformat:"-2" }}{% else %}—{% endif %}</td>
+            {% if show_tax_column %}<td class="num">{% if line.tax_percent != '' and line.tax_percent is not None %}{{ line.tax_percent|floatformat:"-2" }}{% else %}—{% endif %}</td>{% endif %}
+            <td class="num">{{ line.amount|floatformat:2 }}</td>
+          </tr>
+          {% endif %}
+        {% empty %}
+          {% for u in unmatched %}
+          <tr class="ls-unmatched">
+            <td><code>{{ u.item_no|default:"—" }}</code></td>
+            <td>{{ u.description }} <div><span class="badge badge-amber" style="font-size:10px">Not in catalogue — pick manually</span></div></td>
+            <td class="num">{{ u.quantity|floatformat:"-2" }}</td><td>{{ u.unit }}</td><td></td><td></td>{% if show_tax_column %}<td></td>{% endif %}<td></td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="8" class="ls-empty">The invoice lines will appear after the next LS Central sync.</td></tr>
+          {% endfor %}
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <section class="ls-totals">
+      <dl>
+        <dt>Subtotal excl. VAGST</dt><dd>SAT${{ subtotal|floatformat:2 }}</dd>
+        {% if discount %}<dt>Invoice Discount</dt><dd>−SAT${{ discount|floatformat:2 }}</dd>{% endif %}
+        <dt>{{ tax_label }}</dt><dd>SAT${{ tax|floatformat:2 }}</dd>
+        <div class="ls-rule"></div>
+        <dt class="ls-grand">Total incl. VAGST</dt><dd class="ls-grand">SAT${{ total|floatformat:2 }}</dd>
+        {% if remaining is not None %}<dt>Remaining Amount</dt><dd>SAT${{ remaining|floatformat:2 }}</dd>{% endif %}
+      </dl>
+    </section>
+
+    <footer class="ls-sheet-foot">
+      {{ company_name }}{% if company.website %} · {{ company.website }}{% endif %} · Imported from LS Central{% if record.imported_at %} {{ record.imported_at|date:"d M Y" }}{% endif %}
+    </footer>
   </div>
 {% if collapsible %}</details>{% else %}</div>{% endif %}
+<script>
+window.lsPrintInvoice = window.lsPrintInvoice || function (button) {
+  // Print just this invoice: mark it, open its dropdown, and let the print styles hide the rest.
+  var sheet = button.closest('.ls-sheet'), doc = button.closest('details');
+  if (doc) doc.open = true;
+  sheet.classList.add('ls-printing');
+  document.body.classList.add('ls-print-mode');
+  window.addEventListener('afterprint', function done() {
+    sheet.classList.remove('ls-printing');
+    document.body.classList.remove('ls-print-mode');
+    window.removeEventListener('afterprint', done);
+  });
+  window.print();
+};
+</script>
 {% endif %}

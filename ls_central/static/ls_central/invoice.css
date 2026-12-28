@@ -1,0 +1,83 @@
+/* LS Central invoice document — laid out like LS Central's printed sales invoice. */
+
+.ls-doc > summary { list-style: none; cursor: pointer; }
+.ls-doc > summary::-webkit-details-marker { display: none; }
+.ls-doc > summary .ls-doc-chevron { display: inline-block; transition: transform .15s; }
+.ls-doc[open] > summary .ls-doc-chevron { transform: rotate(90deg); }
+.ls-doc:not([open]) > summary.card-header { border-bottom: none; }
+
+.ls-sheet { padding: 20px 22px 16px; color: var(--color-ink, #111827); }
+.ls-sheet-tools { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+
+.ls-letterhead { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; flex-wrap: wrap;
+  padding-bottom: 16px; border-bottom: 2px solid var(--color-ink, #111827); }
+.ls-doc-title { font-size: 22px; font-weight: 700; letter-spacing: -.01em; }
+.ls-doc-number { font-size: 15px; font-weight: 600; color: var(--color-muted, #6b7280); margin-top: 2px; font-variant-numeric: tabular-nums; }
+.ls-draft { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; vertical-align: middle;
+  padding: 2px 8px; border-radius: 10px; background: var(--color-warn-soft, #fef3c7); color: var(--color-warn-ink, #92400e); }
+.ls-company { display: flex; gap: 12px; align-items: flex-start; text-align: right; font-size: 12.5px; line-height: 1.45;
+  color: var(--color-muted, #6b7280); }
+.ls-company strong { display: block; font-size: 15px; color: var(--color-ink, #111827); }
+.ls-logo { width: 52px; height: 52px; object-fit: contain; order: 2; }
+
+.ls-parties { display: grid; grid-template-columns: 1fr 1fr minmax(240px, 1.2fr); gap: 20px; padding: 18px 0; font-size: 13px; line-height: 1.5; }
+.ls-party-name { font-weight: 700; font-size: 14px; }
+.ls-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--color-muted, #6b7280); margin-bottom: 4px; }
+.ls-details { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; margin: 0; grid-column: 3; align-self: start; }
+.ls-details dt { color: var(--color-muted, #6b7280); }
+.ls-details dd { margin: 0; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+
+.ls-lines th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
+.ls-lines th, .ls-lines td { padding: 8px 8px; }
+.ls-lines th:first-child, .ls-lines td:first-child { padding-left: 0; }
+.ls-lines th:last-child, .ls-lines td:last-child { padding-right: 0; }
+.ls-lines td.ls-desc { min-width: 180px; width: 100%; overflow-wrap: anywhere; }
+.ls-lines code { font-size: 11.5px; white-space: nowrap; }
+.ls-lines th.num, .ls-lines td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ls-lines th small { display: block; font-size: 9.5px; letter-spacing: .02em; text-transform: none; font-weight: 500; }
+.ls-lines tr.ls-unmatched td { background: var(--color-warn-soft, #fffbeb); }
+.ls-lines tr.ls-comment td { color: var(--color-muted, #6b7280); font-style: italic; }
+.ls-note { font-size: 11px; color: var(--color-muted, #6b7280); overflow-wrap: anywhere; }
+.ls-empty { text-align: center; color: var(--color-faint, #9ca3af); padding: 20px; }
+
+.ls-totals { display: flex; justify-content: flex-end; padding: 14px 0 6px; }
+.ls-totals dl { display: grid; grid-template-columns: auto minmax(120px, auto); gap: 5px 24px; margin: 0; font-size: 13px; min-width: 300px; }
+.ls-totals dt { color: var(--color-muted, #6b7280); }
+.ls-totals dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.ls-totals .ls-rule { grid-column: 1 / -1; border-top: 2px solid var(--color-ink, #111827); margin-top: 4px; }
+.ls-totals .ls-grand { font-weight: 800; font-size: 16px; color: var(--color-ink, #111827); }
+
+.ls-sheet-foot { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--color-rule, #e5e7eb);
+  font-size: 11px; color: var(--color-faint, #9ca3af); text-align: center; }
+
+/* Tablets: details drop under the addresses. Phones: one column. */
+@media (max-width: 1024px) {
+  .ls-parties { grid-template-columns: 1fr 1fr; }
+  .ls-details { grid-column: 1 / -1; }
+}
+@media (max-width: 640px) {
+  .ls-sheet { padding: 14px; }
+  .ls-parties { grid-template-columns: 1fr; }
+  .ls-company { text-align: left; flex-direction: row-reverse; justify-content: flex-end; }
+  .ls-totals dl { min-width: 0; width: 100%; }
+}
+
+/* Print only the invoice that asked for it, in black on white. */
+@media print {
+  @page { size: A4; margin: 14mm; }
+  html:has(body.ls-print-mode), body.ls-print-mode { background: #fff !important; }
+  body.ls-print-mode * { visibility: hidden !important; }
+  body.ls-print-mode .ls-printing, body.ls-print-mode .ls-printing * { visibility: visible !important; }
+  body.ls-print-mode .ls-printing { position: absolute; left: 0; top: 0; width: 100%; padding: 0;
+    color: #000; background: #fff; }
+  body.ls-print-mode .ls-printing .ls-sheet-tools,
+  body.ls-print-mode .ls-printing .ls-note,
+  body.ls-print-mode .ls-printing .badge { display: none !important; }
+  body.ls-print-mode .ls-printing .ls-parties { grid-template-columns: 1fr 1fr minmax(240px, 1.2fr); }
+  body.ls-print-mode .ls-printing .ls-details { grid-column: 3; }
+  body.ls-print-mode .ls-printing .table-wrap { overflow: visible; }
+  body.ls-print-mode .ls-printing tr.ls-unmatched td { background: none; }
+  body.ls-print-mode .ls-printing thead { display: table-header-group; }
+  body.ls-print-mode .ls-printing tr { break-inside: avoid; }
+}

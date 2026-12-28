@@ -192,8 +192,52 @@ def _line_rows(doc):
             'quantity': str(qty), 'unit': line.get('unitOfMeasureCode', ''),
             'unit_price': str(price) if line.get('unitPrice') is not None else '', 'discount_percent': str(discount),
             'amount': str(amount.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)),
+            'tax_percent': str(_decimal(line['taxPercent'])) if line.get('taxPercent') is not None else '',
+            'shipment_date': str(line.get('shipmentDate') or '') if line.get('shipmentDate') not in EMPTY_VALUES else '',
         })
     return rows
+
+
+EMPTY_VALUES = (None, '', '0001-01-01', '00000000-0000-0000-0000-000000000000')
+LETTERHEAD_FIELDS = ('displayName', 'addressLine1', 'addressLine2', 'city', 'state', 'postalCode', 'country',
+                     'phoneNumber', 'faxNumber', 'email', 'website', 'taxRegistrationNumber')
+
+
+def _plain(value):
+    """A value that can be stored as JSON (POS documents carry Decimals)."""
+    if isinstance(value, Decimal):
+        return format(value, 'f')
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
+    return value
+
+
+def _described(client, name, fetch):
+    """What `fetch(client)` returns, asked once per client (so once per sync), or {} if LS Central
+    refuses it. Test clients without the call get {} too."""
+    cache = client.__dict__.setdefault('_ims_described', {}) if client is not None else {}
+    if name not in cache:
+        try:
+            cache[name] = fetch(client) if client is not None and hasattr(client, name) else {}
+        except LsCentralError as exc:
+            logger.warning('LS Central %s unavailable: %s', name, exc)
+            cache[name] = {}
+    return cache[name]
+
+
+def _header(doc, client=None):
+    """The invoice's filled-in header fields, with the payment terms spelled out and the company
+    letterhead added, ready to store on the LsCentralInvoice."""
+    header = {k: _plain(v) for k, v in doc.items()
+              if k != 'salesInvoiceLines' and not k.startswith('@') and v not in EMPTY_VALUES}
+    terms = _described(client, 'payment_terms', lambda c: c.payment_terms()).get(doc.get('paymentTermsId'))
+    if terms:
+        header['paymentTerms'] = terms
+    company = _described(client, 'company_information', lambda c: c.company_information())
+    letterhead = {k: company[k] for k in LETTERHEAD_FIELDS if company.get(k) not in EMPTY_VALUES}
+    if letterhead:
+        header['company'] = letterhead
+    return header
 
 
 SYSTEM_NOTE_PREFIX = 'LS Central:'
@@ -255,6 +299,7 @@ def import_invoice(doc, matcher=None):
     if not number:
         raise LsCentralError('An LS Central invoice has no number.')
     ls_status = str(doc.get('status') or '')
+    header = _header(doc, matcher.client)
 
     with transaction.atomic():
         existing = Invoice.objects.filter(invoice_number=number).first()
@@ -265,7 +310,7 @@ def import_invoice(doc, matcher=None):
             return LsCentralInvoice.objects.create(
                 invoice=existing, ls_id=doc['id'], ls_number=number, ls_status=ls_status,
                 invoice_date=_date(doc.get('invoiceDate')), linked_existing=True, lines=_line_rows(doc),
-                receipt_no=str(doc.get('receiptNo') or '')[:30])
+                receipt_no=str(doc.get('receiptNo') or '')[:30], header=header)
 
         invoice = Invoice.objects.create(
             invoice_number=number,
@@ -280,6 +325,7 @@ def import_invoice(doc, matcher=None):
             total_amount=_decimal(doc.get('totalAmountIncludingTax')),
             tax_amount=_decimal(doc.get('totalTaxAmount')),
             salesperson=str(doc.get('salesperson') or doc.get('salespersonCode') or '')[:100],
+            payment_terms=str(header.get('paymentTerms') or '')[:100],
             notes='Imported from LS Central.',
             # Till sales show when they were rung up, as on the receipt, not when they were imported.
             created_at=sale_time(doc.get('soldAt')) or timezone.now(),
@@ -289,7 +335,7 @@ def import_invoice(doc, matcher=None):
         return LsCentralInvoice.objects.create(
             invoice=invoice, ls_id=doc['id'], ls_number=number, ls_status=ls_status,
             invoice_date=_date(doc.get('invoiceDate')), unmatched_lines=unmatched, lines=rows,
-            receipt_no=str(doc.get('receiptNo') or '')[:30])
+            receipt_no=str(doc.get('receiptNo') or '')[:30], header=header)
 
 
 def _refresh_lines(record_pk, doc, matcher):
@@ -332,7 +378,7 @@ def complete_pick_list(invoice):
         client = None   # not configured: build from the stored invoice lines alone
     matcher = ProductMatcher(client)
     keep = ('line_type', 'item_id', 'item_no', 'description', 'quantity', 'unit', 'unit_price',
-            'discount_percent', 'amount')
+            'discount_percent', 'amount', 'tax_percent', 'shipment_date')
     _rebuild(record, [{k: row.get(k, '') for k in keep} for row in record.lines], matcher)
     return matcher.created
 
@@ -533,6 +579,7 @@ def _sync(user, days, client, force_pos, everything=False):
                 rematched += with_retry(_refresh_draft, known[doc['id']], doc, matcher)
                 run.updated += with_retry(_update_status, known[doc['id']], doc)
                 rematched += with_retry(_refresh_lines, known[doc['id']], doc, matcher)
+                with_retry(refresh_header, known[doc['id']], doc, matcher.client)
                 continue
             if batch and started >= batch:
                 waiting += 1    # older: left for the next sync
@@ -678,6 +725,24 @@ def _refresh_draft(record_pk, doc, matcher):
     if [[r.get(k) for k in LINE_FIELDS] for r in record.lines or []] == [[r[k] for k in LINE_FIELDS] for r in rows]:
         return 0
     return _rebuild(record, rows, matcher)
+
+
+def refresh_header(record_pk, doc, client=None):
+    """Store the latest header of an imported invoice (filling it in on invoices imported before
+    headers were kept) and its payment terms. Returns 1 if anything changed."""
+    record = LsCentralInvoice.objects.select_related('invoice').get(pk=record_pk)
+    header = _header(doc, client)
+    changed = 0
+    if record.header != header:
+        record.header = header
+        record.save(update_fields=['header'])
+        changed = 1
+    terms = str(header.get('paymentTerms') or '')[:100]
+    if terms and record.invoice.payment_terms != terms:
+        record.invoice.payment_terms = terms
+        record.invoice.save(update_fields=['payment_terms'])
+        changed = 1
+    return changed
 
 
 def _remove_deleted_draft(record_pk):

@@ -16,6 +16,10 @@ class LsCentralInvoice(models.Model):
     unmatched_lines = models.JSONField(default=list, blank=True)
     # Every line of the LS Central invoice (items, charges, comments), used to draw the invoice document.
     lines = models.JSONField(default=list, blank=True)
+    # Every filled-in header field of the LS Central invoice as it was sent (bill-to and ship-to
+    # addresses, your reference, payment terms…) plus the company letterhead, used to draw the
+    # invoice document. Kept whole, so a field LS Central starts filling in is kept too.
+    header = models.JSONField(default=dict, blank=True)
     linked_existing = models.BooleanField(default=False,
                                           help_text='The invoice was already in the system (e.g. uploaded as a PDF) '
                                                     'and was linked instead of imported again.')
