@@ -13,7 +13,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from .forms import normalise_container_code
-from .models import CmsContainer, ContainerReturn, ShippingLine, Yard
+from .models import CmsContainer, ContainerReturn, PendingContainer, ShippingLine, Yard
 
 # What the export writes: one row per container as it stands.
 EXPORT_COLUMNS = ['Container Code', 'Description', 'Yard', 'Status', 'Owned', 'Vessel Voyage', 'A/Date', 'Driver',
@@ -413,3 +413,119 @@ def transfer(container, to_yard, transferred_date, driver, staff_name, note, use
     changes.update({k: ['', v] for k, v in (('Driver', driver), ('Staff', staff_name), ('Reason', note)) if v})
     cms_audit.record(request, 'transferred', f'{container.code} transferred from {from_yard} to {to_yard}',
                      container, container.code, changes, source, user=user)
+
+
+# ── Pending list ─────────────────────────────────────────────────────────────
+
+PENDING_COLUMNS = ['Container Code', 'Description', 'Owned', 'Vessel Voyage', 'ETA', 'Note']
+PENDING_SAMPLE_ROWS = [
+    ['SWLU1234567', "1x40'FCL rice and flour", 'SWIRE', 'Southern Lily 2441N', '03/10/2026', ''],
+    ['PFLU7654321', "1x20'FCL reefer", 'PFL', 'Capitaine Quiros 112', '', 'ETA to be confirmed'],
+]
+PENDING_ALIASES = {
+    **{k: v for k, v in HEADER_ALIASES.items() if v in ('code', 'description', 'owner', 'vessel_voyage', 'note')},
+    **{k: 'eta' for k, v in HEADER_ALIASES.items() if v == 'arrival_date'},
+    'containers': 'code', 'containernumbers': 'code', 'descriptions': 'description',
+    'eta': 'eta', 'etadate': 'eta', 'expectedarrival': 'eta', 'expecteddate': 'eta', 'arrivingon': 'eta',
+}
+HEADER_SEARCH_ROWS = 10   # the header may sit under a title
+
+
+def parse_pending(text):
+    """Return (rows, errors) for the pending list. Only the container code is required."""
+    table = list(csv.reader(io.StringIO(text)))
+    if not table:
+        raise ImportError_('The file is empty.')
+    if _is_weekly_list(table):
+        raise ImportError_('This is the weekly container list, which is for containers already in the yards. '
+                           'Import it from the Containers page.')
+    head = next((i for i, cells in enumerate(table[:HEADER_SEARCH_ROWS])
+                 if 'code' in [PENDING_ALIASES.get(_key(c)) for c in cells]), None)
+    if head is None:
+        raise ImportError_('Missing column: Container Code. Download the template to see the expected headers.')
+    fields = [PENDING_ALIASES.get(_key(h)) for h in table[head]]
+
+    find_owner = _owner_finder()
+    in_yard = {c.code: c.yard.code for c in CmsContainer.objects.filter(returned=False).select_related('yard')}
+    pending = set(PendingContainer.objects.values_list('code', flat=True))
+    rows, errors, seen = [], [], {}
+    for line_no, cells in enumerate(table[head + 1:], start=head + 2):
+        if not any(c.strip() for c in cells):
+            continue
+        raw = {}
+        for field, cell in zip(fields, cells):
+            if field and field not in raw:
+                raw[field] = cell.strip()
+        problems = []
+        code = normalise_container_code(raw.get('code', ''))
+        if not code:
+            problems.append('Container Code is blank')
+        elif len(code) > 20:
+            problems.append(f'Container Code "{code}" is longer than 20 characters')
+        elif not re.search(r'\d', code):
+            problems.append(f'"{code}" is not a container number')
+        elif code in seen:
+            problems.append(f'{code} is also on line {seen[code]}')
+        elif code in in_yard:
+            problems.append(f'{code} is already in the container list, in {in_yard[code]}')
+        owner = find_owner(raw['owner']) if raw.get('owner') else None
+        if raw.get('owner') and not owner:
+            problems.append(f'Owned "{raw["owner"]}" is not a shipping line — add it on the Shipping page first')
+        eta_raw, eta = raw.get('eta', ''), None
+        try:
+            # A cell with no digits ("TBC") is not a date: treat it as blank.
+            eta = _parse_date(eta_raw if re.search(r'\d', eta_raw) else '', 'ETA')
+        except ValueError as e:
+            problems.append(str(e))
+        if problems:
+            errors.append((line_no, '; '.join(problems)))
+            continue
+        seen[code] = line_no
+        rows.append({
+            'line': line_no, 'code': code, 'exists': code in pending,
+            'description': raw.get('description', '')[:255], 'owner': owner,
+            'vessel_voyage': raw.get('vessel_voyage', '')[:120], 'eta': eta, 'note': raw.get('note', ''),
+        })
+    return rows, errors
+
+
+@transaction.atomic
+def apply_pending(rows, user, request=None, filename=''):
+    """Write rows from parse_pending(). A code already pending is updated; blank cells keep what is recorded."""
+    from . import cms_audit
+    source = f'CSV import {filename}'.strip()
+    counts = {'created': 0, 'updated': 0}
+    for row in rows:
+        values = {k: row[k] for k in ('description', 'owner', 'vessel_voyage', 'eta', 'note') if row[k]}
+        item = PendingContainer.objects.filter(code=row['code']).first()
+        if item is None:
+            item = PendingContainer.objects.create(code=row['code'], created_by=user, **values)
+            counts['created'] += 1
+            cms_audit.record(request, 'pending_added', f'{item.code} added to the pending list by CSV import',
+                             item, item.code, source=source, user=user)
+            continue
+        before = cms_audit.snapshot(item, cms_audit.PENDING_FIELDS)
+        for k, v in values.items():
+            setattr(item, k, v)
+        item.save()
+        counts['updated'] += 1
+        changes = cms_audit.diff(before, cms_audit.snapshot(item, cms_audit.PENDING_FIELDS))
+        if changes:
+            cms_audit.record(request, 'pending_edited', f'{item.code} updated on the pending list by CSV import',
+                             item, item.code, changes, source, user=user)
+    return counts
+
+
+@transaction.atomic
+def devan(pending, yard, arrival_date, user, request=None):
+    """Move a pending container into the container list as a full container in `yard`."""
+    from . import cms_audit
+    container = CmsContainer.objects.create(
+        code=pending.code, description=pending.description, yard=yard, status=CmsContainer.STATUS_FULL,
+        owner=pending.owner, vessel_voyage=pending.vessel_voyage, arrival_date=arrival_date, note=pending.note,
+        created_by=user)
+    cms_audit.record(request, 'devanned', f'{container.code} devanned: moved from Pending to {yard}', container,
+                     container.code, {k: ['', v] for k, v in cms_audit.snapshot(container).items()
+                                      if v and k != 'Returned'}, 'Pending', user=user)
+    pending.delete()
+    return container

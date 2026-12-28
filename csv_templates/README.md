@@ -64,8 +64,8 @@ their descriptions and contact details filled in.
 
 ## Containers (CMS)
 
-**containers_template.csv** is the same file the CMS serves from **⬇️ Import template** on the
-Containers page (`/cms/`). Import it with **⬆️ Import containers** (`/cms/containers/import/`):
+**containers_template.csv** is the same file the CMS serves from **⬇️ Download template** on the
+import page. Import it with **⬆️ Import containers** on the Containers page (`/cms/containers/import/`):
 you see a preview first and nothing is saved until you confirm. Custom broker login.
 
 | Column | Required | Notes |
@@ -101,3 +101,19 @@ automatically, and:
   date. A DATE with no transfer yard marks the container returned on that date.
 * In the HQ section's **EMPTIES RETURNED** block on the right, a row that ends EMPTY (and is not being
   transferred) is marked returned. Side notes beside the list are ignored.
+
+## Pending containers (CMS)
+
+**pending_containers_template.csv** is the file the CMS serves from **⬇️ Import template** on the Pending
+page (`/cms/pending/`). Import it with **⬆️ Import CSV** there: preview first, nothing saved until you confirm.
+
+| Column | Required | Notes |
+| --- | --- | --- |
+| Container Code | yes | A code already pending is updated. A code already in a yard is reported and skipped |
+| Description | no | |
+| Owned | no | Shipping line. Needed before the container can be devanned |
+| Vessel Voyage | no | |
+| ETA | no | `DD/MM/YYYY`; an `A/Date` column is read as the ETA |
+| Note | no | |
+
+The header may sit under a title (first 10 rows). On an update, blank cells keep what is recorded.

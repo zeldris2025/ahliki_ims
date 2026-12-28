@@ -99,10 +99,20 @@ class CmsTests(TestCase):
                                'staff_name': 'Mele', 'driver': 'Tavita'})
         self.assertEqual(ContainerReturn.objects.filter(driver='Tavita', yard=self.palisi).count(), 2)
 
-    def test_home_links_to_import_and_template_and_template_imports_cleanly(self):
+    def test_home_cards_count_every_yard(self):
+        self._container()
+        self._container('PFLU7654321', days_ago=30, yard=self.palisi)   # SWIRE allows 10 days
+        self._container('PFLU1111111', days_ago=30, returned=True)
+        resp = self.client.get(reverse('cms_dashboard'))   # opens on HQ, the cards cover all yards
+        self.assertEqual((resp.context['total'], resp.context['overdue_total']), (2, 1))
+        overdue = self.client.get(reverse('cms_dashboard') + '?yard=all&due=overdue')
+        self.assertEqual([c.code for c in overdue.context['page']], ['PFLU7654321'])
+
+    def test_home_links_to_import_and_template_imports_cleanly(self):
         resp = self.client.get(reverse('cms_dashboard'))
         self.assertContains(resp, f'href="{reverse("cms_container_import")}"')
-        self.assertContains(resp, f'href="{reverse("cms_import_template")}"')
+        self.assertNotContains(resp, reverse('cms_import_template'))   # the template is on the import page
+        self.assertContains(self.client.get(reverse('cms_container_import')), reverse('cms_import_template'))
 
         template = self.client.get(reverse('cms_import_template'))
         self.assertEqual(template['Content-Type'], 'text/csv')

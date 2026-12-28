@@ -12,7 +12,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Case, Count, IntegerField, ProtectedError, Q, Value, When
+from django.db.models import Case, Count, Exists, IntegerField, OuterRef, ProtectedError, Q, Value, When
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -20,8 +20,9 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST, require_safe
 
 from . import cms_audit, cms_csv
-from .forms import CmsContainerForm, ContainerReturnForm, ContainerTransferForm, ShippingLineForm
-from .models import CmsAuditLog, CmsContainer, ContainerReturn, ShippingLine, Yard
+from .forms import (CmsContainerForm, ContainerReturnForm, ContainerTransferForm, DevanForm, PendingContainerForm,
+                    ShippingLineForm)
+from .models import CmsAuditLog, CmsContainer, ContainerReturn, PendingContainer, ShippingLine, Yard
 from .views import role_required
 
 CMS_ROLES = ('admin', 'manager', 'custom_broker')
@@ -29,6 +30,8 @@ PAGE_SIZE = 50
 OWN_OWNER = 'ALW'   # Ah Liki's own containers
 IMPORT_SESSION_KEY = 'cms_import_csv'
 IMPORT_NAME_KEY = 'cms_import_name'
+PENDING_SESSION_KEY = 'cms_pending_csv'
+PENDING_NAME_KEY = 'cms_pending_name'
 
 SORTS = {
     'code': 'code', '-code': '-code',
@@ -112,6 +115,7 @@ def _home(request, add_form=None, status=200):
         'yard': yard,
         'yards': [(y, counts.get(y.pk, 0)) for y in Yard.objects.all() if y.is_active or counts.get(y.pk)],
         'total': sum(counts.values()),
+        'overdue_total': CmsContainer.objects.filter(_due_q('overdue'), returned=False).count(),
         'q': q,
         'overdue': overdue,
         'query': params.urlencode(),
@@ -367,6 +371,25 @@ def container_bulk(request):
 
 # ── CSV import ───────────────────────────────────────────────────────────────
 
+def _read_upload(upload):
+    if not upload:
+        raise cms_csv.ImportError_('Choose a CSV file to upload.')
+    if not upload.name.lower().endswith(('.csv', '.txt')):
+        raise cms_csv.ImportError_('That is not a CSV file. In Excel use File → Save As → "CSV UTF-8".')
+    return cms_csv.decode(upload.read())
+
+
+def _template_csv(filename, columns, sample_rows):
+    import csv
+    response = HttpResponse(content_type='text/csv')
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    response.write('\ufeff')   # BOM: Excel then reads the file as UTF-8 (the import strips it)
+    writer = csv.writer(response)
+    writer.writerow(columns)
+    writer.writerows(sample_rows)
+    return response
+
+
 @login_required
 @role_required(*CMS_ROLES)
 def container_import(request):
@@ -405,11 +428,7 @@ def container_import(request):
     if request.method == 'POST':
         upload = request.FILES.get('file')
         try:
-            if not upload:
-                raise cms_csv.ImportError_('Choose a CSV file to upload.')
-            if not upload.name.lower().endswith(('.csv', '.txt')):
-                raise cms_csv.ImportError_('That is not a CSV file. In Excel use File → Save As → "CSV UTF-8".')
-            text = cms_csv.decode(upload.read())
+            text = _read_upload(upload)
             rows, errors = cms_csv.parse(text)
         except cms_csv.ImportError_ as e:
             context['file_error'] = str(e)
@@ -431,14 +450,124 @@ def container_import(request):
 @login_required
 @role_required(*CMS_ROLES)
 def container_import_template(request):
-    import csv
-    response = HttpResponse(content_type='text/csv')
-    response['Content-Disposition'] = 'attachment; filename="containers_template.csv"'
-    response.write('\ufeff')   # BOM: Excel then reads the file as UTF-8 (the import strips it)
-    writer = csv.writer(response)
-    writer.writerow(cms_csv.COLUMNS)
-    writer.writerows(cms_csv.SAMPLE_ROWS)
-    return response
+    return _template_csv('containers_template.csv', cms_csv.COLUMNS, cms_csv.SAMPLE_ROWS)
+
+
+# ── Pending: containers that have not reached the port ───────────────────────
+
+@login_required
+@role_required(*CMS_ROLES)
+def pending_list(request):
+    q = request.GET.get('q', '').strip()
+    qs = PendingContainer.objects.select_related('owner').annotate(
+        in_list=Exists(CmsContainer.objects.filter(code=OuterRef('code'), returned=False)))
+    for word in q.split():
+        qs = qs.filter(Q(code__icontains=word) | Q(description__icontains=word) |
+                       Q(vessel_voyage__icontains=word) | Q(owner__name__icontains=word))
+    params = request.GET.copy()
+    params.pop('page', None)
+    return render(request, 'cms/pending.html', {
+        'page': Paginator(qs, PAGE_SIZE).get_page(request.GET.get('page')), 'q': q, 'query': params.urlencode()})
+
+
+@login_required
+@role_required(*CMS_ROLES)
+def pending_detail(request, pk):
+    """Open a pending container: correct its details, or Devan it into the container list."""
+    item = get_object_or_404(PendingContainer, pk=pk)
+    code = item.code   # validating the form writes to item
+    before = cms_audit.snapshot(item, cms_audit.PENDING_FIELDS)
+    devanning = request.method == 'POST' and 'devan' in request.POST
+    form = PendingContainerForm(request.POST or None, instance=item)
+    wharf = Yard.objects.filter(code=Yard.WHARF).first()
+    devan_form = DevanForm(request.POST if devanning else None,
+                           initial={'yard': wharf, 'arrival_date': timezone.localdate()})
+    if request.method == 'POST' and form.is_valid() and (not devanning or devan_form.is_valid()):
+        clash = CmsContainer.objects.filter(code=item.code, returned=False).select_related('yard').first()
+        if devanning and not item.owner_id:
+            form.add_error('owner', 'Pick who owns the container before you devan it.')
+        elif devanning and clash:
+            form.add_error('code', f'{item.code} is already in the container list, in {clash.yard}. '
+                                   f'Remove it from Pending instead.')
+        else:
+            with transaction.atomic():
+                changes = cms_audit.diff(before, cms_audit.snapshot(item, cms_audit.PENDING_FIELDS))
+                if changes:
+                    form.save()
+                    cms_audit.record(request, 'pending_edited', f'{item.code} edited: {", ".join(changes)}', item,
+                                     item.code, changes, 'Pending')
+                if devanning:
+                    d = devan_form.cleaned_data
+                    container = cms_csv.devan(item, d['yard'], d['arrival_date'], request.user, request=request)
+            if devanning:
+                messages.success(request, f'{container.code} devanned. It is now in the container list, '
+                                          f'in {container.yard}.')
+                return redirect(f"{reverse('cms_dashboard')}?yard={container.yard_id}")
+            messages.success(request, f'{item.code} updated.')
+            return redirect('cms_pending')
+    return render(request, 'cms/pending_detail.html', {'item': item, 'code': code, 'form': form,
+                                                       'devan_form': devan_form})
+
+
+@login_required
+@role_required(*CMS_ROLES)
+@require_POST
+def pending_delete(request, pk):
+    item = get_object_or_404(PendingContainer, pk=pk)
+    with transaction.atomic():
+        cms_audit.record(request, 'pending_deleted', f'{item.code} removed from the pending list', item, item.code,
+                         {k: [v, ''] for k, v in cms_audit.snapshot(item, cms_audit.PENDING_FIELDS).items() if v})
+        item.delete()
+    messages.success(request, f'{item.code} removed from Pending.')
+    return redirect('cms_pending')
+
+
+@login_required
+@role_required(*CMS_ROLES)
+def pending_import(request):
+    """Upload the pending list as CSV: check it first, then confirm."""
+    if request.method == 'POST' and request.POST.get('confirm'):
+        text = request.session.get(PENDING_SESSION_KEY)
+        if not text:
+            messages.error(request, 'The upload expired — choose the file again.')
+            return redirect('cms_pending_import')
+        rows, errors = cms_csv.parse_pending(text)
+        if not rows:
+            messages.error(request, 'Nothing to import.')
+            return redirect('cms_pending_import')
+        filename = request.session.get(PENDING_NAME_KEY, '')
+        counts = cms_csv.apply_pending(rows, request.user, request=request, filename=filename)
+        del request.session[PENDING_SESSION_KEY]
+        result = f"{counts['created']} added, {counts['updated']} updated"
+        if errors:
+            result += f', {len(errors)} row(s) with errors skipped'
+        cms_audit.record(request, 'imported', f"Imported {filename or 'CSV file'} to Pending: {result}",
+                         label=filename, changes={k.capitalize(): ['', str(v)] for k, v in counts.items()},
+                         source='CSV import')
+        messages.success(request, f'Import complete — {result}.')
+        return redirect('cms_pending')
+
+    context = {'columns': cms_csv.PENDING_COLUMNS, 'owners': ShippingLine.objects.all()}
+    if request.method == 'POST':
+        upload = request.FILES.get('file')
+        try:
+            text = _read_upload(upload)
+            rows, errors = cms_csv.parse_pending(text)
+        except cms_csv.ImportError_ as e:
+            context['file_error'] = str(e)
+        else:
+            request.session[PENDING_SESSION_KEY] = text
+            request.session[PENDING_NAME_KEY] = upload.name[:120]
+            context.update({'filename': upload.name, 'rows': rows, 'errors': errors,
+                            'new_count': sum(1 for r in rows if not r['exists']),
+                            'update_count': sum(1 for r in rows if r['exists'])})
+    return render(request, 'cms/pending_import.html', context)
+
+
+@login_required
+@role_required(*CMS_ROLES)
+def pending_import_template(request):
+    return _template_csv('pending_containers_template.csv', cms_csv.PENDING_COLUMNS, cms_csv.PENDING_SAMPLE_ROWS)
 
 
 # ── Shipping lines ───────────────────────────────────────────────────────────

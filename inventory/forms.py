@@ -403,7 +403,7 @@ class ShipmentTrackingForm(forms.ModelForm):
 # ── CMS: Container Management (Customs Broker) ────────────────────────────────
 
 from django.db.models import Q  # noqa: E402
-from .models import CmsContainer, ShippingLine, Yard  # noqa: E402
+from .models import CmsContainer, PendingContainer, ShippingLine, Yard  # noqa: E402
 
 
 def normalise_container_code(code):
@@ -442,6 +442,32 @@ class CmsContainerForm(forms.ModelForm):
         if clash.exists():
             raise forms.ValidationError(f'{code} is already in a yard. Return it before adding it again.')
         return code
+
+
+class PendingContainerForm(forms.ModelForm):
+    class Meta:
+        model = PendingContainer
+        fields = ['code', 'description', 'owner', 'vessel_voyage', 'eta', 'note']
+        widgets = {
+            'eta': forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
+            'note': forms.Textarea(attrs={'rows': 3}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['owner'].empty_label = '— not known yet —'
+
+    def clean_code(self):
+        code = normalise_container_code(self.cleaned_data['code'])
+        if PendingContainer.objects.filter(code=code).exclude(pk=self.instance.pk).exists():
+            raise forms.ValidationError(f'{code} is already on the pending list.')
+        return code
+
+
+class DevanForm(forms.Form):
+    """Where and when a pending container goes into the container list."""
+    yard = forms.ModelChoiceField(queryset=Yard.objects.filter(is_active=True), empty_label=None)
+    arrival_date = forms.DateField(label='A/Date', widget=forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'))
 
 
 class ShippingLineForm(forms.ModelForm):

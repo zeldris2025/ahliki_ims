@@ -94,6 +94,7 @@ SECTIONS = (
     NavSection('Container Management', (
         NavItem('CMS Dashboard', 'cms_dashboard', 'container', CMS,
                 match=('cms_dashboard', 'cms_containers', 'cms_container_*')),
+        NavItem('Pending Containers', 'cms_pending', 'clock', CMS, match=('cms_pending*',)),
         NavItem('Shipping Lines', 'cms_shipping', 'anchor', CMS, match=('cms_shipping*',)),
         NavItem('Returns', 'cms_returns', 'undo', CMS, match=('cms_return*',)),
         NavItem('Atlas Map', 'cms_atlas', 'map', CMS, match=('cms_atlas', 'cms_yard_move')),

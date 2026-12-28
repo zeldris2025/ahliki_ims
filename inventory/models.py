@@ -892,6 +892,34 @@ class CmsContainer(models.Model):
         return (timezone.localdate() - self.arrival_date).days
 
 
+class PendingContainer(models.Model):
+    """A container on its way that has not reached the port. Devan moves it to the container list
+    (it becomes a CmsContainer) and removes it from here."""
+    code = models.CharField(max_length=20, unique=True, verbose_name='Container code')
+    description = models.CharField(max_length=255, blank=True)
+    owner = models.ForeignKey(ShippingLine, on_delete=models.PROTECT, null=True, blank=True,
+                              related_name='pending_containers', verbose_name='Owned')
+    vessel_voyage = models.CharField(max_length=120, blank=True, verbose_name='Vessel voyage')
+    eta = models.DateField(null=True, blank=True, verbose_name='ETA')
+    note = models.TextField(blank=True)
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name='cms_pending_containers')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = [models.F('eta').asc(nulls_last=True), 'code']
+        verbose_name = 'Pending container'
+
+    def __str__(self):
+        return self.code
+
+    @property
+    def days_to_eta(self):
+        """Days until it is expected (negative once the ETA has passed); None without an ETA."""
+        return (self.eta - timezone.localdate()).days if self.eta else None
+
+
 class ContainerReturn(models.Model):
     """A container taken back to the wharf. Yard and status are kept as they were
     when it left, so the record stays true if the container is edited later."""
@@ -1022,6 +1050,10 @@ class CmsAuditLog(models.Model):
     copy — not a foreign key — so deleting a user never touches the log.
     """
     ACTION_CHOICES = [
+        ('pending_added', 'Pending container added'),
+        ('pending_edited', 'Pending container edited'),
+        ('pending_deleted', 'Pending container deleted'),
+        ('devanned', 'Devanned'),
         ('container_added', 'Container added'),
         ('container_edited', 'Container edited'),
         ('container_deleted', 'Container deleted'),

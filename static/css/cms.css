@@ -47,6 +47,12 @@ a.cms-kpi:hover { border-color: var(--green-border); text-decoration: none; tran
 .cms-kpi.is-alert { border-color: var(--color-bad-line); background: var(--color-bad-soft); }
 .cms-kpi.is-alert .cms-kpi-value { color: var(--cms-critical); }
 
+/* Small tiles beside a page heading */
+.cms-head-main { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.cms-head-main > :first-child { margin-right: 12px; }
+.cms-kpi-sm { padding: 8px 14px; min-width: 96px; }
+.cms-kpi-sm .cms-kpi-value { font-size: 22px; line-height: 1.15; margin-top: 2px; }
+
 /* Panels */
 .cms-panel { background: var(--glass-panel); border-radius: var(--radius-card); box-shadow: var(--edge-light), var(--edge-rule), var(--cms-shadow); overflow: hidden; }
 .cms-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 18px;

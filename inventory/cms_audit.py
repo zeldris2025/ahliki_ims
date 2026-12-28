@@ -7,6 +7,10 @@ CONTAINER_FIELDS = [
     ('owner', 'Owner'), ('vessel_voyage', 'Vessel voyage'), ('arrival_date', 'A/Date'),
     ('driver', 'Driver'), ('note', 'Note'), ('returned', 'Returned'),
 ]
+PENDING_FIELDS = [
+    ('code', 'Code'), ('description', 'Description'), ('owner', 'Owner'),
+    ('vessel_voyage', 'Vessel voyage'), ('eta', 'ETA'), ('note', 'Note'),
+]
 SHIPPING_FIELDS = [('name', 'Shipping name'), ('return_days', 'Return days')]
 
 

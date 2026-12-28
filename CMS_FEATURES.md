@@ -10,6 +10,7 @@ Tabs across the top:
 
 - 📊 **Dashboard**
 - 🚢 **Containers**
+- ⏳ **Pending**, with a count: containers not yet at the port. Import the list as CSV; open a container and press **Devan** to move it to the container list (yard defaults to the wharf, A/Date to today)
 - ⚓ **Shipping**
 - ↩️ **Returned Containers**
 - 🗺️ **Ah Liki Atlas**

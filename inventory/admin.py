@@ -369,6 +369,16 @@ class CmsContainerAdmin(admin.ModelAdmin):
     inlines = [ContainerReturnInline]
 
 
+from .models import PendingContainer  # noqa: E402
+
+
+@admin.register(PendingContainer)
+class PendingContainerAdmin(admin.ModelAdmin):
+    list_display = ['code', 'description', 'owner', 'vessel_voyage', 'eta']
+    list_filter = ['owner']
+    search_fields = ['code', 'description', 'vessel_voyage', 'note']
+
+
 @admin.register(ContainerReturn)
 class ContainerReturnAdmin(admin.ModelAdmin):
     list_display = ['container', 'yard', 'status', 'location', 'returned_date', 'staff_name', 'driver']

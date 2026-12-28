@@ -1,0 +1,70 @@
+{% extends 'cms/_base.html' %}
+{% block title %}Pending containers — Ah Liki IMS{% endblock %}
+{% block topbar_title %}Container Management System{% endblock %}
+{% block cms_content %}
+
+<div class="cms-head">
+  <div>
+    <h1>Pending</h1>
+    <p>{{ page.paginator.count }} container{{ page.paginator.count|pluralize }} not yet at the port{% if q %} matching “{{ q }}”{% endif %}. Open one to devan it.</p>
+  </div>
+  <div class="cms-actions">
+    <a href="{% url 'cms_pending_template' %}" class="btn btn-secondary" title="CSV with the right headers and two example rows">⬇️ Import template</a>
+    <a href="{% url 'cms_pending_import' %}" class="btn btn-primary">⬆️ Import CSV</a>
+  </div>
+</div>
+
+<section class="cms-panel">
+  <form method="get" class="cms-toolbar">
+    <div class="cms-search">
+      <input type="search" name="q" value="{{ q }}" placeholder="Find a pending container…" aria-label="Find a pending container">
+    </div>
+  </form>
+  {% if page.object_list %}
+  <div class="table-wrap">
+    <table class="cms-table">
+      <thead><tr><th>Container</th><th>Owned</th><th>Vessel voyage</th><th>ETA</th><th></th></tr></thead>
+      <tbody>
+      {% for c in page.object_list %}
+        {% url 'cms_pending_detail' c.pk as open_url %}
+        <tr class="cms-row-link" data-href="{{ open_url }}" title="Open {{ c.code }}">
+          <td><a class="cms-code" href="{{ open_url }}">{{ c.code }}</a>
+            {% if c.in_list %} <span class="cms-due warning" title="Remove it from Pending">Already in the container list</span>{% endif %}
+            {% if c.description %}<div class="cms-sub">{{ c.description|truncatechars:60 }}</div>{% endif %}</td>
+          <td>{% if c.owner %}<span class="cms-owner">{{ c.owner }}</span>{% else %}—{% endif %}</td>
+          <td>{{ c.vessel_voyage|default:'—' }}</td>
+          <td style="white-space:nowrap">{{ c.eta|date:'d M Y'|default:'—' }}
+            {% with d=c.days_to_eta %}{% if d is not None %}<div class="cms-sub">{% if d > 0 %}in {{ d }} day{{ d|pluralize }}{% elif d == 0 %}today{% else %}ETA passed{% endif %}</div>{% endif %}{% endwith %}</td>
+          <td><div class="cms-row-actions"><a class="cms-icon-btn" href="{{ open_url }}">Open</a></div></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if page.has_other_pages %}
+  <div class="cms-pager">
+    <span>{{ page.start_index }}–{{ page.end_index }} of {{ page.paginator.count }}</span>
+    <div class="pages">
+      {% if page.has_previous %}<a class="cms-icon-btn" href="?{{ query }}&page={{ page.previous_page_number }}">← Prev</a>{% endif %}
+      <span class="cms-icon-btn" style="cursor:default">Page {{ page.number }} / {{ page.paginator.num_pages }}</span>
+      {% if page.has_next %}<a class="cms-icon-btn" href="?{{ query }}&page={{ page.next_page_number }}">Next →</a>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+  {% else %}
+  <div class="cms-empty">
+    {% if q %}<strong>No pending containers match</strong><a href="{% url 'cms_pending' %}">Show all</a>
+    {% else %}<strong>No pending containers</strong><a href="{% url 'cms_pending_import' %}">Import your list</a>{% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.querySelectorAll('tr.cms-row-link').forEach(row => row.addEventListener('click', e => {
+  if (e.target.closest('a, button') || String(window.getSelection())) return;
+  if (e.ctrlKey || e.metaKey) window.open(row.dataset.href, '_blank'); else location.href = row.dataset.href;
+}));
+</script>
+{% endblock %}

@@ -1,0 +1,51 @@
+{% extends 'cms/_base.html' %}
+{% block title %}{{ code }} (pending) — Ah Liki IMS{% endblock %}
+{% block topbar_title %}Container Management System{% endblock %}
+{% block cms_content %}
+
+<div class="cms-head">
+  <div>
+    <h1><span class="cms-code" style="font-size:22px">{{ code }}</span></h1>
+    <p>Pending, not yet at the port.</p>
+  </div>
+  <div class="cms-actions">
+    <a href="{% url 'cms_pending' %}" class="btn btn-secondary">← Pending</a>
+    <form method="post" action="{% url 'cms_pending_delete' item.pk %}" onsubmit="return confirm('Remove {{ code|escapejs }} from Pending?')">
+      {% csrf_token %}<button type="submit" class="btn btn-secondary">Remove</button></form>
+  </div>
+</div>
+
+{# One form: Devan also saves any changes made to the details. #}
+<form method="post" class="cms-grid-2 cms-form" style="align-items:start" novalidate>
+  {% csrf_token %}
+  <section class="cms-panel">
+    <div class="cms-panel-head"><h2>Container details</h2>
+      <button type="submit" class="btn btn-secondary btn-sm">Save changes</button></div>
+    <div class="cms-panel-body">
+      <div class="form-grid">
+        {% for field in form %}
+        <div class="form-group"{% if field.name == 'note' or field.name == 'description' %} style="grid-column:1/-1"{% endif %}>
+          <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span style="color:var(--cms-critical)">*</span>{% endif %}</label>
+          {{ field }}
+          {{ field.errors }}
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+  <section class="cms-panel">
+    <div class="cms-panel-head"><h2>Devan</h2></div>
+    <div class="cms-panel-body">
+      <p class="cms-sub" style="margin-bottom:12px">Moves this container from Pending to the container list as FULL.</p>
+      {% for field in devan_form %}
+      <div class="form-group">
+        <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+        {{ field }}
+        {{ field.errors }}
+      </div>
+      {% endfor %}
+      <button type="submit" name="devan" value="1" class="btn btn-primary" style="width:100%;justify-content:center;margin-top:14px">Devan</button>
+    </div>
+  </section>
+</form>
+{% endblock %}

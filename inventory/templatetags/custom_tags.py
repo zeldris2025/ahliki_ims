@@ -28,6 +28,13 @@ def has_role(user, role):
 
 
 @register.simple_tag
+def cms_pending_count():
+    """Containers waiting on the CMS Pending page (shown on its tab)."""
+    from inventory.models import PendingContainer
+    return PendingContainer.objects.count()
+
+
+@register.simple_tag
 def icon(name, cls=''):
     """Inline SVG icon from templates/_icons.html, e.g. {% icon 'truck' %}."""
     from django.utils.html import format_html

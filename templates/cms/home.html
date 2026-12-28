@@ -4,12 +4,18 @@
 {% block cms_content %}
 
 <div class="cms-head">
+  <div class="cms-head-main">
   <div>
     <h1>Containers</h1>
     <p>{{ page.paginator.count }} container{{ page.paginator.count|pluralize }} in {% if yard %}{{ yard.code }}{% else %}all yards{% endif %}{% if overdue %}, overdue{% endif %}{% if q %} matching “{{ q }}”{% endif %}.</p>
   </div>
+  {# Totals across every yard; each opens its list. #}
+  <a class="cms-kpi cms-kpi-sm" href="?yard=all" title="Containers in all yards">
+    <div class="cms-kpi-label">In Yards</div><div class="cms-kpi-value">{{ total }}</div></a>
+  <a class="cms-kpi cms-kpi-sm{% if overdue_total %} is-alert{% endif %}" href="?yard=all&amp;due=overdue" title="Overdue containers in all yards">
+    <div class="cms-kpi-label">Overdue</div><div class="cms-kpi-value">{{ overdue_total }}</div></a>
+  </div>
   <div class="cms-actions">
-    <a href="{% url 'cms_import_template' %}" class="btn btn-secondary" title="CSV with the right headers and two example rows">⬇️ Import template</a>
     <a href="{% url 'cms_container_import' %}" class="btn btn-secondary" title="Add or update containers from a CSV file">⬆️ Import containers</a>
     <button type="button" class="btn btn-primary" onclick="cmsOpenAdd()">＋ Add container</button>
   </div>

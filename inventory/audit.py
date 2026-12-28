@@ -22,6 +22,7 @@ MODEL_AREAS = {
     'ContainerType': 'warehouse', 'ShipmentTracking': 'warehouse',
     'ShelfLocation': 'wms', 'Pallet': 'wms', 'PalletItem': 'wms', 'PalletLocation': 'wms',
     'Yard': 'containers', 'ShippingLine': 'containers', 'CmsContainer': 'containers',
+    'PendingContainer': 'containers',
     'ContainerReturn': 'containers', 'ContainerTransfer': 'containers',
     'Sale': 'sales', 'SaleItem': 'sales', 'Quote': 'sales', 'QuoteItem': 'sales',
     'Invoice': 'sales', 'InvoiceItem': 'sales',
