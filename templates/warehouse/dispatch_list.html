@@ -217,7 +217,7 @@
         {% for inv in log_page %}
         <tr>
           <td style="white-space:nowrap">{{ inv.dispatched_at|date:"d M Y g:i A"|default:"—" }}</td>
-          <td><strong>{{ inv.invoice_number }}</strong>{% if inv.ls_central.receipt_no %} <span style="font-size:12px;color:var(--gray-500)" title="Number on the till receipt">Receipt {{ inv.ls_central.receipt_no }}</span>{% endif %}{% if inv.site %} <span class="badge badge-gray">{{ inv.site }}</span>{% endif %} {% if inv.is_ls_draft %}<span class="badge badge-amber" title="Still a draft in LS Central — not posted yet, may change">Draft</span>{% endif %}</td>
+          <td><strong>{{ inv.invoice_number }}</strong>{% if inv.ls_central.receipt_no %} <span style="font-size:12px;color:var(--gray-500)" title="Number on the till receipt">Receipt {{ inv.ls_central.receipt_no }}</span>{% endif %}{% if inv.site %} <span class="badge badge-gray">{{ inv.site }}</span>{% endif %} {% if inv.is_ls_draft %}<span class="badge badge-amber" title="Still a draft in LS Central — not posted yet, may change">Draft</span>{% endif %} {% if inv.has_returns %}<span class="badge badge-amber">Returns</span>{% endif %}</td>
           <td>{{ inv.customer_name|default:"Walk-in" }}</td>
           <td><strong>SAT${{ inv.total_amount }}</strong></td>
           <td>{% if inv.dispatched_by %}{{ inv.dispatched_by|staff_name }}{% else %}—{% endif %}</td>

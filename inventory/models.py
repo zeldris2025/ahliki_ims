@@ -377,6 +377,30 @@ class InvoiceItem(models.Model):
         return f"{self.invoice.invoice_number} — {self.product.name}"
 
 
+class DispatchReturn(models.Model):
+    """Goods of a dispatched invoice that came back. The invoice line keeps the quantity that was
+    dispatched, and its amounts don't change: credits are handled in LS Central."""
+    REASON_CHOICES = [
+        ('not_wanted', 'Not wanted'),
+        ('wrong_item', 'Wrong item'),
+        ('damaged', 'Damaged'),
+        ('other', 'Other'),
+    ]
+    item = models.ForeignKey(InvoiceItem, on_delete=models.CASCADE, related_name='returns')
+    quantity = models.PositiveIntegerField()
+    reason = models.CharField(max_length=20, choices=REASON_CHOICES)
+    note = models.CharField(max_length=255, blank=True)
+    restocked = models.BooleanField(default=True, help_text='Whether the goods went back into stock')
+    returned_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='dispatch_returns')
+    returned_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ['returned_at', 'pk']
+
+    def __str__(self):
+        return f"{self.item} × {self.quantity} returned"
+
+
 # ── WMS: PALLETS & SHELF LOCATIONS ────────────────────────────────────────────
 
 class ShelfLocation(models.Model):

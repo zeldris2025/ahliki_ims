@@ -8,7 +8,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Sum, Count, Min, Q, F, Case, When, Value, IntegerField, DecimalField, OuterRef, Subquery
+from django.db.models import Sum, Count, Min, Q, F, Case, When, Value, IntegerField, DecimalField, OuterRef, Subquery, Exists
 from django.db.models.functions import Coalesce, Greatest
 from django.template.defaultfilters import pluralize
 from django.http import JsonResponse, HttpResponse
@@ -16,7 +16,7 @@ from django.utils import timezone
 
 from .models import (Product, Category, Supplier, GoodsReceivedNote, GRNItem,
                      StockMovement, Sale, SaleItem, StockAlert, PurchaseOrder, UserProfile,
-                     Pallet, PalletItem, ShelfLocation, PalletLocation, DispatchComment,
+                     Pallet, PalletItem, ShelfLocation, PalletLocation, DispatchComment, DispatchReturn,
                      Container, ContainerItem, ContainerComment, ShipmentTracking,
                      CmsContainer, ShippingLine, Yard)
 from .forms import (ProductForm, SupplierForm, CategoryForm, GRNForm, GRNItemFormSet,
@@ -1428,6 +1428,7 @@ def warehouse_dispatch_list(request):
                .annotate(item_count=Count('items')).order_by('-created_at', '-pk'))
     log_base = _search_log(visible_invoices(request.user).filter(dispatch_status='dispatched'), lq, log_from, log_to)
     dispatch_log = (_filter_sites(log_base, picked).select_related('cashier', 'dispatched_by', 'ls_central')
+                    .annotate(has_returns=Exists(DispatchReturn.objects.filter(item__invoice=OuterRef('pk'))))
                     .order_by('-dispatched_at', '-pk'))
 
     # The date buttons, each with how many pending invoices it would show (same sites and search).
@@ -1495,16 +1496,19 @@ def warehouse_dispatch_detail(request, pk):
             messages.info(request, f'{len(added)} product{"s" if len(added) != 1 else ""} not in the catalogue '
                                    'added to Products from this invoice: ' + ', '.join(p.sku for p in added) + '.')
 
-    items = list(invoice.items.select_related('product').all())
+    items = list(invoice.items.select_related('product').prefetch_related('returns__returned_by'))
     stock_map = stock_by_product([i.product_id for i in items])
     allow_no_stock = settings.DISPATCH_ALLOW_NO_STOCK
     item_data = []
     for item in items:
         stock = stock_map[item.product_id]
+        returned = sum(r.quantity for r in item.returns.all())
         item_data.append({
             'item': item,
             'current_stock': stock,
             'sufficient': stock >= item.quantity,
+            'returned': returned,
+            'returnable': item.quantity - returned,
             'default_dispatch_qty': (item.quantity if allow_no_stock
                                      else min(item.quantity, stock) if stock > 0 else 0),
         })
@@ -1514,6 +1518,7 @@ def warehouse_dispatch_detail(request, pk):
         'item_data': item_data,
         'comments': comments,
         'allow_no_stock': allow_no_stock,
+        'return_reasons': DispatchReturn.REASON_CHOICES,
     })
 
 
@@ -1626,6 +1631,53 @@ def warehouse_dispatch_submit(request, pk):
 
     messages.success(request, f'Invoice {invoice.invoice_number} dispatched successfully. Stock has been updated.')
     return redirect('warehouse_dispatch_detail', pk=pk)
+
+
+@login_required
+@role_required('admin', 'warehouse', 'wms_dispatcher')
+def warehouse_dispatch_return(request, pk, item_pk):
+    """Record goods of a dispatched order coming back, and put them back into stock unless told not to."""
+    invoice = get_visible_invoice(request.user, pk=pk)
+    item = get_object_or_404(InvoiceItem.objects.select_related('product'), pk=item_pk, invoice=invoice)
+    back = redirect('warehouse_dispatch_detail', pk=pk)
+    if request.method != 'POST':
+        return back
+    if invoice.dispatch_status != 'dispatched':
+        messages.error(request, 'Only items of a dispatched order can be returned.')
+        return back
+
+    try:
+        quantity = int(request.POST.get('quantity', ''))
+    except ValueError:
+        quantity = 0
+    reason = request.POST.get('reason', '')
+    if quantity < 1:
+        messages.error(request, 'Enter how many are being returned (at least 1).')
+        return back
+    if reason not in dict(DispatchReturn.REASON_CHOICES):
+        messages.error(request, 'Select a reason for the return.')
+        return back
+
+    product = item.product
+    restock = request.POST.get('restock') == '1'
+    with transaction.atomic():
+        # Locked, so two people returning the same line can't take back more than was sent.
+        InvoiceItem.objects.select_for_update().get(pk=item.pk)
+        left = item.quantity - (item.returns.aggregate(n=Sum('quantity'))['n'] or 0)
+        if quantity > left:
+            messages.error(request, f'Only {left} {product.unit} of {product.name} can still be returned.')
+            return back
+        record = DispatchReturn.objects.create(
+            item=item, quantity=quantity, reason=reason, restocked=restock, returned_by=request.user,
+            note=request.POST.get('note', '').strip()[:255])
+        if restock:
+            StockMovement.objects.create(
+                product=product, movement_type='return', quantity=quantity,
+                reference=invoice.invoice_number, performed_by=request.user,
+                notes=': '.join(filter(None, (record.get_reason_display(), record.note))))
+    messages.success(request, f'{quantity} {product.unit} of {product.name} returned. '
+                     + ('Stock has been updated.' if restock else 'Not put back into stock.'))
+    return back
 
 
 @login_required

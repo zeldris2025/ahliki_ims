@@ -25,7 +25,7 @@ MODEL_AREAS = {
     'PendingContainer': 'containers',
     'ContainerReturn': 'containers', 'ContainerTransfer': 'containers',
     'Sale': 'sales', 'SaleItem': 'sales', 'Quote': 'sales', 'QuoteItem': 'sales',
-    'Invoice': 'sales', 'InvoiceItem': 'sales',
+    'Invoice': 'sales', 'InvoiceItem': 'sales', 'DispatchReturn': 'warehouse',
     'User': 'users', 'UserProfile': 'users',
 }
 

@@ -45,6 +45,7 @@ urlpatterns = [
     path('warehouse/dispatch/export/', views.warehouse_dispatch_export, name='warehouse_dispatch_export'),
     path('warehouse/dispatch/<int:pk>/', views.warehouse_dispatch_detail, name='warehouse_dispatch_detail'),
     path('warehouse/dispatch/<int:pk>/submit/', views.warehouse_dispatch_submit, name='warehouse_dispatch_submit'),
+    path('warehouse/dispatch/<int:pk>/return/<int:item_pk>/', views.warehouse_dispatch_return, name='warehouse_dispatch_return'),
 
     # Stock
     path('stock/movements/', views.stock_movements, name='stock_movements'),

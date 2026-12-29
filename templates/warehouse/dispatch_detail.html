@@ -96,7 +96,7 @@
             <tr>
               {% if invoice.dispatch_status != 'dispatched' %}<th style="width:44px;text-align:center">✓</th>{% endif %}
               <th>Product</th><th>SKU</th>
-              <th style="text-align:center">Qty Ordered</th>
+              <th style="text-align:center">{% if invoice.dispatch_status != 'dispatched' %}Qty Ordered{% else %}Qty Dispatched{% endif %}</th>
               <th style="text-align:center">In Stock</th>
               {% if invoice.dispatch_status != 'dispatched' %}<th style="text-align:center">Dispatch Qty</th>{% endif %}
               <th>Status</th>
@@ -104,7 +104,7 @@
           </thead>
           <tbody>
           {% for row in item_data %}
-          <tr class="item-row" data-item="{{ row.item.pk }}" data-search="{{ row.item.product.name|lower }} {{ row.item.product.sku|lower }}" style="{% if not row.sufficient and row.current_stock == 0 %}background:#fff5f5{% elif not row.sufficient %}background:#fffbeb{% endif %}">
+          <tr class="item-row{% if invoice.dispatch_status == 'dispatched' %} can-open{% endif %}" data-item="{{ row.item.pk }}" data-search="{{ row.item.product.name|lower }} {{ row.item.product.sku|lower }}" style="{% if invoice.dispatch_status == 'dispatched' %}{% elif not row.sufficient and row.current_stock == 0 %}background:#fff5f5{% elif not row.sufficient %}background:#fffbeb{% endif %}">
             {% if invoice.dispatch_status != 'dispatched' %}
             <td style="text-align:center">
               <input type="checkbox" name="checked_items" value="{{ row.item.pk }}" id="chk-{{ row.item.pk }}" class="item-check"
@@ -128,7 +128,14 @@
             </td>
             {% endif %}
             <td>
-              {% if row.sufficient %}<span class="badge badge-green">Ready</span>
+              {% if invoice.dispatch_status == 'dispatched' %}
+              <button type="button" class="status-toggle" aria-expanded="false" aria-controls="return-row-{{ row.item.pk }}" title="Show the Return option">
+                {% if not row.returned %}<span class="badge badge-green">Dispatched</span>
+                {% elif row.returnable > 0 %}<span class="badge badge-amber">Returned {{ row.returned }} of {{ row.item.quantity }}</span>
+                {% else %}<span class="badge badge-gray">Returned</span>{% endif %}
+                <span class="status-arrow" aria-hidden="true">▾</span>
+              </button>
+              {% elif row.sufficient %}<span class="badge badge-green">Ready</span>
               {% elif row.current_stock > 0 %}<span class="badge badge-amber">Partial</span>
               {% else %}<span class="badge badge-red">No Stock</span>{% endif %}
             </td>
@@ -149,7 +156,31 @@
               </div>
             </td>
           </tr>
-          {% endif %}{% endif %}
+          {% endif %}{% else %}
+          <tr class="return-row" id="return-row-{{ row.item.pk }}" hidden>
+            <td colspan="5">
+              {% for r in row.item.returns.all %}
+              <div class="return-past">↩️ <strong>{{ r.quantity }} {{ row.item.product.unit }}</strong> returned {{ r.returned_at|date:"d M Y g:i A" }}{% if r.returned_by %} by {{ r.returned_by|staff_name }}{% endif %} — {{ r.get_reason_display }}{% if r.note %}: {{ r.note }}{% endif %} ({% if r.restocked %}back in stock{% else %}not put back in stock{% endif %})</div>
+              {% endfor %}
+              {% if row.returnable > 0 %}
+              <form method="post" action="{% url 'warehouse_dispatch_return' invoice.pk row.item.pk %}" class="return-form">
+                {% csrf_token %}
+                <label>Quantity (max {{ row.returnable }})
+                  <input type="number" name="quantity" value="{{ row.returnable }}" min="1" max="{{ row.returnable }}" required></label>
+                <label>Reason
+                  <select name="reason" required>
+                    <option value="">Select reason…</option>
+                    {% for code, label in return_reasons %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
+                  </select></label>
+                <label class="return-note">Note (optional)
+                  <input type="text" name="note" maxlength="255"></label>
+                <label class="return-restock"><input type="checkbox" name="restock" value="1" checked> Put back into stock</label>
+                <button type="submit" class="btn btn-primary btn-sm">↩️ Return</button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+          {% endif %}
           {% endfor %}
           <tr id="noMatch" style="display:none"><td colspan="7" style="text-align:center;color:var(--gray-400);padding:20px">No items match your search.</td></tr>
           </tbody>
@@ -276,7 +307,36 @@
   </div>
 </div>
 
-{% if item_data %}
+{% if item_data and invoice.dispatch_status == 'dispatched' %}
+<style>
+  tr.can-open { cursor:pointer; }
+  .status-toggle { background:none; border:0; padding:4px; cursor:pointer; font:inherit; white-space:nowrap; }
+  .status-arrow { display:inline-block; color:var(--gray-500); }
+  .status-toggle[aria-expanded="true"] .status-arrow { transform:rotate(180deg); }
+  .return-row td { background:var(--gray-50,#f9fafb); padding:12px 20px; }
+  .return-past { font-size:13px; margin-bottom:8px; }
+  .return-form { display:flex; align-items:flex-end; gap:12px; flex-wrap:wrap; }
+  .return-form label { font-size:12px; font-weight:600; color:var(--gray-600); }
+  .return-form input:not([type=checkbox]), .return-form select { display:block; margin-top:4px; padding:7px 10px; border:1px solid var(--gray-200); border-radius:7px; font-size:14px; }
+  .return-form input[type=number] { width:110px; }
+  .return-note { flex:1; min-width:160px; }
+  .return-note input { width:100%; }
+  .return-restock { display:flex; align-items:center; gap:6px; padding-bottom:8px; }
+</style>
+<script>
+// Clicking an item (its Status, or anywhere on its row) opens the Return option below it.
+document.querySelectorAll('tr.can-open').forEach(row => row.addEventListener('click', () => {
+  const panel = document.getElementById('return-row-' + row.dataset.item);
+  panel.hidden = !panel.hidden;
+  row.querySelector('.status-toggle').setAttribute('aria-expanded', String(!panel.hidden));
+}));
+document.querySelectorAll('.return-form').forEach(form => {
+  // Damaged goods normally don't go back on the shelf; the tick can still be changed.
+  form.elements.reason.addEventListener('change', e => { form.elements.restock.checked = e.target.value !== 'damaged'; });
+  form.addEventListener('submit', () => { form.querySelector('button[type=submit]').disabled = true; });
+});
+</script>
+{% elif item_data %}
 <script>
 const totalItems = {{ item_data|length }};
 function updateState() {
@@ -317,7 +377,7 @@ function filterItems() {
   rows.forEach(row => {
     const match = words.every(w => row.dataset.search.includes(w));
     row.classList.toggle('filtered-out', !match);
-    const reason = document.getElementById('reason-row-' + row.dataset.item);
+    const reason = document.getElementById('reason-row-' + row.dataset.item) || document.getElementById('return-row-' + row.dataset.item);
     if (reason) reason.classList.toggle('filtered-out', !match);
     if (match) shown++;
   });
