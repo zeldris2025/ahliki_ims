@@ -43,7 +43,20 @@ WHOLE_RECORD = {'pending_added', 'container_added', 'devanned', 'pending_deleted
 # ── Queue ────────────────────────────────────────────────────────────────────
 
 def queue(entry, request=None):
-    """Line up an email for this audit log entry, if its action is one to email about."""
+    """Line up an email for this audit log entry, if its action is one to email about.
+    A problem here is logged and never stops the change itself from being saved."""
+    if getattr(request, '_cms_email_failed', False):
+        return
+    try:
+        with transaction.atomic():   # so an error undoes only this part, not the person's change
+            _queue(entry, request)
+    except Exception:
+        logger.exception('CMS email for audit log entry %s could not be queued', entry.pk)
+        if request is not None:   # an import makes hundreds of entries: log it once
+            request._cms_email_failed = True
+
+
+def _queue(entry, request):
     conf = getattr(request, '_cms_email_settings', None) or CmsEmailSettings.load()
     batch = getattr(request, '_cms_email_batch', None) or uuid.uuid4()
     if request is not None:   # a CSV import makes hundreds of entries: read the settings once

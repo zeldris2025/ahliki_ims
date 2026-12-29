@@ -8,6 +8,7 @@ from django.contrib.auth.models import User
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.mail import EmailMessage
+from django.db import connection
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -41,6 +42,16 @@ class NotifyTests(TestCase):
         return self.client.post(reverse('cms_container_transfer', args=[self.box.pk]), {
             'to_yard': self.hq.pk, 'transferred_date': timezone.localdate().isoformat(), 'driver': 'Sione',
             'staff_name': 'Ana B', 'note': ''})
+
+    def test_a_change_is_saved_even_if_the_email_part_is_broken(self):
+        def broken():   # a real database error, as when the tables are missing
+            with connection.cursor() as cursor:
+                cursor.execute('SELECT * FROM no_such_table')
+        with mock.patch.object(CmsEmailSettings, 'load', broken), self.assertLogs('inventory.cms_notify', 'ERROR'):
+            self._transfer()
+        self.box.refresh_from_db()
+        self.assertEqual(self.box.yard, self.hq)
+        self.assertEqual(CmsAuditLog.objects.count(), 1)
 
     def test_a_move_is_emailed_with_who_what_and_when(self):
         with self.sending():

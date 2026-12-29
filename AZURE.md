@@ -19,7 +19,7 @@ written anywhere. A custom domain can be added later (see the end of this guide)
 | Health check | `/healthz` returns `ok` for Azure's health probe. |
 | Uploaded invoices | `/media/` now needs a login, because the site can be reached from the internet. |
 | Logs | Go to the console, which shows in Azure's **Log stream**. |
-| Start-up | Migrations run on every start. Static files are built into the image. |
+| Start-up | The site updates its own database (migrations) on every start, whatever the Startup Command is (`ahliki_ims/auto_migrate.py`; `AUTO_MIGRATE=0` turns it off). Static files are built into the image. |
 
 ## What you need
 
