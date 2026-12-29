@@ -197,7 +197,7 @@ Migrations run on their own when the app starts.
 ## Email (Office 365)
 
 The app sends email through Microsoft Graph with OAuth (no mailbox password, no SMTP). Until the three
-`MS_GRAPH_*` IDs are set, emails are only written to the log.
+`MS_GRAPH_*` IDs are set, nothing is sent, and sending shows an error that names the missing settings.
 
 1. **Register the app:** Portal → **Microsoft Entra ID** → **App registrations** → **New registration**.
    Name it `Ah Liki IMS Mail`, single tenant, no redirect URI. Copy the **Application (client) ID** and

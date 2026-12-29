@@ -194,3 +194,16 @@ class MailboxTests(SimpleTestCase):
         url, body = self._send()
         self.assertTrue(url.endswith('/users/ims%40example.com/sendMail'))
         self.assertIn('"from"', body)
+
+
+@override_settings(EMAIL_BACKEND='ahliki_ims.mail.NotSetUpEmailBackend', MS_GRAPH_TENANT_ID='t', MS_GRAPH_CLIENT_ID='c',
+                   MS_GRAPH_CLIENT_SECRET='')
+class NotSetUpTests(TestCase):
+    def test_the_test_email_says_what_is_missing(self):
+        self.client.force_login(User.objects.create_superuser('boss', password='pw'))
+        CmsEmailSettings.objects.create(pk=1, recipients='one@example.com')
+        page = self.client.post(reverse('admin:inventory_cmsemailsettings_change', args=[1]), {
+            'enabled': 'on', 'sender': 'cms@ahliki.com', 'recipients': 'one@example.com', 'actions': ['transferred'],
+            '_test': '1'}, follow=True)
+        self.assertContains(page, 'Missing settings: MS_GRAPH_CLIENT_SECRET.')
+        self.assertNotContains(page, 'a test email was sent')

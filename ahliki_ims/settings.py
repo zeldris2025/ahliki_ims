@@ -172,7 +172,8 @@ TERMINAL49_API_KEY = os.environ.get('TERMINAL49_API_KEY', '')
 TRACKING_AUTO_REFRESH_HOURS = float(os.environ.get('TRACKING_AUTO_REFRESH_HOURS', 4))
 
 # Email through Office 365 (Microsoft Graph, OAuth client credentials — see AZURE.md, "Email (Office 365)").
-# Until the tenant/client ID and secret are set, emails are printed to the console instead of sent.
+# Until the tenant/client ID and secret are set, sending fails with a message saying so (with DEBUG on, emails
+# are printed to the console).
 MS_GRAPH_TENANT_ID = os.environ.get('MS_GRAPH_TENANT_ID', '')
 MS_GRAPH_CLIENT_ID = os.environ.get('MS_GRAPH_CLIENT_ID', '')
 MS_GRAPH_CLIENT_SECRET = os.environ.get('MS_GRAPH_CLIENT_SECRET', '')
@@ -185,7 +186,8 @@ EMAIL_TIMEOUT = int(os.environ.get('EMAIL_TIMEOUT', 30))
 EMAIL_BACKEND = os.environ.get('EMAIL_BACKEND') or (
     'ahliki_ims.mail.GraphEmailBackend'
     if MS_GRAPH_TENANT_ID and MS_GRAPH_CLIENT_ID and MS_GRAPH_CLIENT_SECRET
-    else 'django.core.mail.backends.console.EmailBackend')
+    else 'django.core.mail.backends.console.EmailBackend' if DEBUG
+    else 'ahliki_ims.mail.NotSetUpEmailBackend')
 
 # Public address of the site, used for links in emails. Defaults to the QR address (the Azure address).
 SITE_URL = (os.environ.get('SITE_URL', '') or QR_BASE_URL).rstrip('/')

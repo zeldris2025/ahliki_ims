@@ -140,3 +140,16 @@ class GraphEmailBackend(BaseEmailBackend):
                 if not self.fail_silently:
                     raise
         return sent
+
+
+class NotSetUpEmailBackend(BaseEmailBackend):
+    """Used on a live site without the Office 365 keys. Says so, rather than reporting an email as sent
+    when it only went to the log."""
+
+    def send_messages(self, email_messages):
+        if not email_messages or self.fail_silently:
+            return 0
+        missing = [name for name in ('MS_GRAPH_TENANT_ID', 'MS_GRAPH_CLIENT_ID', 'MS_GRAPH_CLIENT_SECRET')
+                   if not getattr(settings, name)]
+        raise ImproperlyConfigured(f'Nothing was sent: Office 365 email is not set up on this server. '
+                                   f'Missing settings: {", ".join(missing)}.')
