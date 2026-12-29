@@ -28,7 +28,7 @@ class CmsSpeedTests(TestCase):
         self.add(30, driver='Sione')
         pk = CmsContainer.objects.first().pk
         for name, args, most in (('cms_dashboard', [], 15), ('cms_container_edit', [pk], 17), ('cms_shipping', [], 12),
-                                 ('cms_returns', [], 13), ('cms_audit_log', [], 14), ('cms_pending', [], 12),
+                                 ('cms_returns', [], 13), ('cms_audit_log', [], 14), ('cms_pending', [], 14),
                                  ('cms_atlas', [], 12)):
             with CaptureQueriesContext(connection) as queries:
                 self.assertEqual(self.client.get(reverse(name, args=args)).status_code, 200)

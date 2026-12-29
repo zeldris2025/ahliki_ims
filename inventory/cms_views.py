@@ -503,6 +503,19 @@ def container_import_template(request):
 @login_required
 @role_required(*CMS_ROLES)
 def pending_list(request):
+    """Containers on their way. The Add panel puts one on this list: it joins a yard only when devanned."""
+    form = PendingContainerForm(request.POST or None)
+    if request.method == 'POST' and form.is_valid():
+        item = form.save(commit=False)
+        item.created_by = request.user
+        with transaction.atomic():
+            item.save()
+            form.save_new_names()
+            cms_audit.record(request, 'pending_added', f'{item.code} added to the pending list', item, item.code,
+                             {k: ['', v] for k, v in cms_audit.snapshot(item, cms_audit.PENDING_FIELDS).items() if v},
+                             'Pending')
+        messages.success(request, f'{item.code} added to Pending. Open it to devan it into a yard.')
+        return redirect('cms_pending')
     q = request.GET.get('q', '').strip()
     qs = PendingContainer.objects.select_related('owner').annotate(
         in_list=Exists(CmsContainer.objects.filter(code=OuterRef('code'), returned=False)))
@@ -512,7 +525,8 @@ def pending_list(request):
     params = request.GET.copy()
     params.pop('page', None)
     return render(request, 'cms/pending.html', {
-        'page': Paginator(qs, PAGE_SIZE).get_page(request.GET.get('page')), 'q': q, 'query': params.urlencode()})
+        'page': Paginator(qs, PAGE_SIZE).get_page(request.GET.get('page')), 'q': q, 'query': params.urlencode(),
+        'add_form': form})
 
 
 @login_required

@@ -6,11 +6,12 @@
 <div class="cms-head">
   <div>
     <h1>Pending</h1>
-    <p>{{ page.paginator.count }} container{{ page.paginator.count|pluralize }} not yet at the port{% if q %} matching “{{ q }}”{% endif %}. Open one to devan it.</p>
+    <p>{{ page.paginator.count }} container{{ page.paginator.count|pluralize }} not yet at the port{% if q %} matching “{{ q }}”{% endif %}. They are not counted in any yard until you open one, pick a yard and devan it.</p>
   </div>
   <div class="cms-actions">
     <a href="{% url 'cms_pending_template' %}" class="btn btn-secondary" title="CSV with the right headers and two example rows">⬇️ Import template</a>
-    <a href="{% url 'cms_pending_import' %}" class="btn btn-primary">⬆️ Import CSV</a>
+    <a href="{% url 'cms_pending_import' %}" class="btn btn-secondary">⬆️ Import CSV</a>
+    <button type="button" class="btn btn-primary" onclick="cmsOpenAdd()">＋ Add container</button>
   </div>
 </div>
 
@@ -54,10 +55,12 @@
   {% else %}
   <div class="cms-empty">
     {% if q %}<strong>No pending containers match</strong><a href="{% url 'cms_pending' %}">Show all</a>
-    {% else %}<strong>No pending containers</strong><a href="{% url 'cms_pending_import' %}">Import your list</a>{% endif %}
+    {% else %}<strong>No pending containers</strong><a href="#" onclick="cmsOpenAdd();return false">Add one</a> or <a href="{% url 'cms_pending_import' %}">import your list</a>{% endif %}
   </div>
   {% endif %}
 </section>
+
+{% url 'cms_pending' as add_url %}{% include 'cms/_add_drawer.html' with title='Add container' action=add_url intro='It goes on the pending list and is not counted in a yard until you devan it.' %}
 {% endblock %}
 
 {% block extra_js %}

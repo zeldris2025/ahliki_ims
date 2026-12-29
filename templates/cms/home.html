@@ -89,33 +89,7 @@
   {% endif %}
 </section>
 
-{# Add container: a panel that slides in from the right. #}
-<div class="cms-drawer{% if add_form.is_bound %} open{% endif %}" id="addDrawer" role="dialog" aria-modal="true" aria-labelledby="addTitle">
-  <form method="post" action="{% url 'cms_container_add' %}" class="cms-drawer-card" novalidate>
-    {% csrf_token %}
-    <input type="hidden" name="from_panel" value="1">
-    <input type="hidden" name="next" value="{{ request.get_full_path }}">
-    <div class="cms-drawer-head">
-      <h3 id="addTitle">Add container</h3>
-      <button type="button" class="cms-icon-btn" onclick="cmsCloseAdd()" aria-label="Close">✕</button>
-    </div>
-    <div class="cms-drawer-body">
-      {% if add_form.non_field_errors %}<div class="alert alert-error">{{ add_form.non_field_errors }}</div>{% endif %}
-      {% for field in add_form %}
-      <div class="cms-field">
-        <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span style="color:var(--cms-critical)">*</span>{% endif %}</label>
-        {{ field }}
-        {{ field.errors }}
-      </div>
-      {% endfor %}
-    </div>
-    <div class="cms-drawer-foot">
-      <button type="button" class="btn btn-secondary" onclick="cmsCloseAdd()">Cancel</button>
-      <button type="submit" class="btn btn-primary">Add container</button>
-    </div>
-  </form>
-</div>
-
+{% url 'cms_container_add' as add_url %}{% include 'cms/_add_drawer.html' with title='Add container' action=add_url %}
 {% include 'cms/_return_modal.html' %}
 {% include 'cms/_transfer_modal.html' %}
 {% endblock %}
@@ -123,16 +97,6 @@
 {% block extra_js %}
 <script>
 (function () {
-  const drawer = document.getElementById('addDrawer');
-  window.cmsOpenAdd = () => {
-    drawer.classList.add('open');
-    const code = document.getElementById('id_code');
-    if (code) setTimeout(() => code.focus(), 50);
-  };
-  window.cmsCloseAdd = () => drawer.classList.remove('open');
-  drawer.addEventListener('click', e => { if (e.target === drawer) cmsCloseAdd(); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') cmsCloseAdd(); });
-
   // A click anywhere on a row opens the container; its links and buttons keep their own job.
   // Ctrl/Cmd-click or a middle click opens it in a new tab. Selecting text does not open it.
   function openRow(e) {

@@ -511,6 +511,12 @@ class PendingContainerForm(PickListMixin, forms.ModelForm):
         code = normalise_container_code(self.cleaned_data['code'])
         if PendingContainer.objects.filter(code=code).exclude(pk=self.instance.pk).exists():
             raise forms.ValidationError(f'{code} is already on the pending list.')
+        if self.instance.pk is None:    # adding one by hand: the same checks as the CSV import
+            if not re.search(r'\d', code):
+                raise forms.ValidationError(f'"{code}" is not a container number.')
+            in_yard = CmsContainer.objects.filter(code=code, returned=False).select_related('yard').first()
+            if in_yard:
+                raise forms.ValidationError(f'{code} is already in the container list, in {in_yard.yard}.')
         return code
 
 

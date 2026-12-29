@@ -73,6 +73,32 @@ class PendingTests(TestCase):
         self.assertEqual((CmsContainer.objects.count(), PendingContainer.objects.count()), (1, 1))
         self.assertContains(self.client.get(reverse('cms_pending')), 'Already in the container list')
 
+    def _add(self, **data):
+        return self.client.post(reverse('cms_pending'), {'code': 'SWLU1234567', **data})
+
+    def test_add_by_hand_is_not_in_a_yard_until_devanned(self):
+        self.assertContains(self.client.get(reverse('cms_pending')), 'id="addDrawer"')
+        self.assertRedirects(self._add(code='swlu 1234567', owner=self.swire.pk, vessel_voyage='New Ship 9',
+                                       eta='2026-10-03'), reverse('cms_pending'))
+        item = PendingContainer.objects.get()
+        self.assertEqual((item.code, item.owner, item.vessel_voyage, item.eta, item.created_by),
+                         ('SWLU1234567', self.swire, 'New Ship 9', date(2026, 10, 3), self.broker))
+        self.assertTrue(CmsAuditLog.objects.filter(action='pending_added', object_id=item.pk).exists())
+        self.assertEqual(self.client.get(reverse('cms_dashboard') + '?yard=all').context['total'], 0)
+        self._devan(item, yard=self.hq)
+        self.assertEqual(self.client.get(reverse('cms_dashboard')).context['total'], 1)
+        self.assertEqual(CmsContainer.objects.get().yard, self.hq)
+
+    def test_add_by_hand_checks_the_code(self):
+        CmsContainer.objects.create(code='INYD1111111', yard=self.hq, owner=self.swire)
+        self._pending('PFLU7654321')
+        for code, error in (('', 'required'), ('RICE', 'not a container number'), ('PFLU7654321', 'already on the pending'),
+                            ('INYD1111111', 'already in the container list')):
+            page = self._add(code=code)
+            self.assertContains(page, error)
+            self.assertContains(page, 'cms-drawer open')
+        self.assertEqual(PendingContainer.objects.count(), 1)
+
     def test_edit_and_remove(self):
         item = self._pending()
         self._post(item, eta='2026-10-03')
