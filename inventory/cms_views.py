@@ -6,7 +6,7 @@ Ah Liki Atlas map of every yard.
 """
 import json
 from collections import Counter
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -17,6 +17,7 @@ from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.gzip import gzip_page
 from django.views.decorators.http import require_POST, require_safe
 
 from . import cms_audit, cms_csv
@@ -53,17 +54,43 @@ def _safe_next(request, default):
 
 def _drivers():
     """Every driver name used so far — offered as suggestions in driver fields."""
-    names = set(CmsContainer.objects.exclude(driver='').values_list('driver', flat=True))
-    names |= set(ContainerReturn.objects.exclude(driver='').values_list('driver', flat=True))
+    names = CmsContainer.objects.exclude(driver='').order_by().values_list('driver', flat=True).union(
+        ContainerReturn.objects.exclude(driver='').order_by().values_list('driver', flat=True))
     return sorted(names, key=str.lower)
 
 
-def _due_q(kind):
+def _share_choices(form, yards, owners):
+    """Fill the form's Yard and Owned dropdowns from lists already read, instead of asking again.
+    What may be submitted is still checked against the form's own querysets."""
+    for name, rows in (('yard', yards), ('owner', owners)):
+        field = form.fields[name]
+        field.choices = [('', field.empty_label)] + [(row.pk, str(row)) for row in rows]
+
+
+def _page(request, rows, total=None):
+    """The page asked for. `total` is how many rows there are, when that is already known."""
+    paginator = Paginator(rows, PAGE_SIZE)
+    if total is not None:
+        paginator.count = total
+    return paginator.get_page(request.GET.get('page'))
+
+
+def _day_start(day):
+    """Midnight at the start of `day`. Comparing times with it can use the index; __date can't."""
+    return timezone.make_aware(datetime.combine(day, time.min))
+
+
+def _due_q(kind, owners=None):
     """Q for containers whose return is overdue ('overdue') or due within 7 days ('week').
-    Deadlines are arrival date + the owner's return days, so build one clause per owner."""
+    Deadlines are arrival date + the owner's return days, so build one clause per owner.
+    `owners`: the shipping lines, if they have been read already."""
     today = timezone.localdate()
     q = Q(pk__in=[])
-    for owner in ShippingLine.objects.filter(return_days__isnull=False):
+    if owners is None:
+        owners = ShippingLine.objects.filter(return_days__isnull=False)
+    for owner in owners:
+        if owner.return_days is None:
+            continue
         overdue_before = today - timedelta(days=owner.return_days)
         if kind == 'overdue':
             q |= Q(owner=owner, arrival_date__lt=overdue_before)
@@ -78,20 +105,23 @@ def _due_q(kind):
 ALL_YARDS = 'all'
 
 
-def _home_yard(params):
+def _home_yard(params, yards):
     """The yard picked in the dropdown: ?yard=<id>, ?yard=all for every yard, else HQ."""
     picked = params.get('yard', '').strip()
     if picked == ALL_YARDS:
         return None
     if picked.isdigit():
-        return Yard.objects.filter(pk=picked).first()
-    return Yard.objects.filter(code=Yard.HQ).first()
+        return next((y for y in yards if y.pk == int(picked)), None)
+    return next((y for y in yards if y.code == Yard.HQ), None)
 
 
 def _home(request, add_form=None, status=200):
     """The CMS home: the containers in the yard picked (HQ unless another is chosen), each with
     Transfer and Return, and an Add container panel that slides in from the right."""
-    yard = _home_yard(request.GET)
+    # Read once and shared: the filter, the dropdowns and the deadlines all need them.
+    yards, owners = list(Yard.objects.all()), list(ShippingLine.objects.all())
+    active_yards = [y for y in yards if y.is_active]
+    yard = _home_yard(request.GET, yards)
     q = request.GET.get('q', '').strip()
     overdue = request.GET.get('due') == 'overdue'
     qs = CmsContainer.objects.filter(returned=False).select_related('yard', 'owner')
@@ -100,33 +130,39 @@ def _home(request, add_form=None, status=200):
     for word in q.split():
         qs = qs.filter(Q(code__icontains=word) | Q(description__icontains=word) | Q(driver__icontains=word))
     if overdue:
-        qs = qs.filter(_due_q('overdue'))
+        qs = qs.filter(_due_q('overdue', owners))
     # Ah Liki's own (ALW) boxes go to the end of the list.
     own_last = Case(When(owner__name__iexact=OWN_OWNER, then=Value(1)), default=Value(0),
                     output_field=IntegerField())
-    page = Paginator(qs.order_by(own_last, 'arrival_date', 'code'), PAGE_SIZE).get_page(request.GET.get('page'))
-    counts = dict(CmsContainer.objects.filter(returned=False).values_list('yard').annotate(n=Count('pk')))
+    by_yard = list(CmsContainer.objects.filter(returned=False).order_by().values('yard').annotate(
+        n=Count('pk'), late=Count('pk', filter=_due_q('overdue', owners))))
+    counts = {row['yard']: row['n'] for row in by_yard}
+    total = sum(counts.values())
+    known = None if q or overdue else counts.get(yard.pk, 0) if yard else total
+    page = _page(request, qs.order_by(own_last, 'arrival_date', 'code'), known)
     params = request.GET.copy()
     params.pop('page', None)
     if add_form is None:
         add_form = CmsContainerForm(initial={'arrival_date': timezone.localdate(), 'yard': yard.pk if yard else None})
+    _share_choices(add_form, active_yards, owners)
     return render(request, 'cms/home.html', {
         'page': page,
         'yard': yard,
-        'yards': [(y, counts.get(y.pk, 0)) for y in Yard.objects.all() if y.is_active or counts.get(y.pk)],
-        'total': sum(counts.values()),
-        'overdue_total': CmsContainer.objects.filter(_due_q('overdue'), returned=False).count(),
+        'yards': [(y, counts.get(y.pk, 0)) for y in yards if y.is_active or counts.get(y.pk)],
+        'total': total,
+        'overdue_total': sum(row['late'] for row in by_yard),
         'q': q,
         'overdue': overdue,
         'query': params.urlencode(),
         'add_form': add_form,
-        'active_yards': Yard.objects.filter(is_active=True),
+        'active_yards': active_yards,
         'today': timezone.localdate(),
         'staff_name': _staff_name(request.user),
         'drivers': _drivers(),
     }, status=status)
 
 
+@gzip_page
 @login_required
 @role_required(*CMS_ROLES)
 def dashboard(request):
@@ -219,11 +255,13 @@ def container_add(request):
                                                        'next': ''})
 
 
+@gzip_page
 @login_required
 @role_required(*CMS_ROLES)
 def container_edit(request, pk):
     container = get_object_or_404(CmsContainer.objects.select_related('yard', 'owner'), pk=pk)
     before = cms_audit.snapshot(container)
+    before_yard = container.yard_id     # validating the form writes to container
     form = CmsContainerForm(request.POST or None, instance=container)
     if request.method == 'POST' and form.is_valid():
         form.save()
@@ -235,13 +273,16 @@ def container_edit(request, pk):
         return redirect(_safe_next(request, 'cms_dashboard'))
     history = CmsContainer.objects.filter(code=container.code).exclude(pk=pk) \
         .select_related('yard', 'owner').prefetch_related('returns')
+    yards = list(Yard.objects.all())
+    active_yards = [y for y in yards if y.is_active]
+    _share_choices(form, [y for y in yards if y.is_active or y.pk == before_yard], ShippingLine.objects.all())
     return render(request, 'cms/container_form.html', {
         'form': form,
         'container': container,
         'history': history,
         'returns': container.returns.select_related('yard'),
         'transfers': list(container.transfers.select_related('from_yard', 'to_yard')),
-        'active_yards': Yard.objects.filter(is_active=True),
+        'active_yards': active_yards,
         'return_form': ContainerReturnForm(initial={'returned_date': timezone.localdate(),
                                                     'staff_name': _staff_name(request.user)}),
         'next': _safe_next(request, 'cms_dashboard') if request.GET.get('next') else '',
@@ -455,6 +496,7 @@ def container_import_template(request):
 
 # ── Pending: containers that have not reached the port ───────────────────────
 
+@gzip_page
 @login_required
 @role_required(*CMS_ROLES)
 def pending_list(request):
@@ -572,6 +614,7 @@ def pending_import_template(request):
 
 # ── Shipping lines ───────────────────────────────────────────────────────────
 
+@gzip_page
 @login_required
 @role_required(*CMS_ROLES)
 def shipping(request, pk=None):
@@ -591,13 +634,11 @@ def shipping(request, pk=None):
         active=Count('containers', filter=Q(containers__returned=False)),
         total=Count('containers'),
     )
-    overdue = Counter(CmsContainer.objects.filter(_due_q('overdue'), returned=False)
-                      .values_list('owner_id', flat=True))
-    due_week = Counter(CmsContainer.objects.filter(_due_q('week'), returned=False)
-                       .values_list('owner_id', flat=True))
+    late = {row['owner']: row for row in CmsContainer.objects.filter(returned=False).order_by().values('owner').annotate(
+        overdue=Count('pk', filter=_due_q('overdue', lines)), week=Count('pk', filter=_due_q('week', lines)))}
     for sl in lines:
-        sl.overdue = overdue.get(sl.pk, 0)
-        sl.due_week = due_week.get(sl.pk, 0)
+        row = late.get(sl.pk, {})
+        sl.overdue, sl.due_week = row.get('overdue', 0), row.get('week', 0)
     return render(request, 'cms/shipping.html', {'form': form, 'editing': line, 'lines': lines})
 
 
@@ -621,6 +662,7 @@ def shipping_delete(request, pk):
 
 # ── Returned containers ──────────────────────────────────────────────────────
 
+@gzip_page
 @login_required
 @role_required(*CMS_ROLES)
 def returns(request):
@@ -651,15 +693,18 @@ def returns(request):
     params = request.GET.copy()
     params.pop('page', None)
     today = timezone.localdate()
+    counts = ContainerReturn.objects.aggregate(
+        total=Count('pk'), month=Count('pk', filter=Q(returned_date__gte=today.replace(day=1))),
+        week=Count('pk', filter=Q(returned_date__gte=today - timedelta(days=6))))
     return render(request, 'cms/returns.html', {
-        'page': Paginator(qs, PAGE_SIZE).get_page(request.GET.get('page')),
+        'page': _page(request, qs, None if any(f.values()) else counts['total']),
         'f': f,
         'query': params.urlencode(),
         'yards': Yard.objects.all(),
         'status_choices': CmsContainer.STATUS_CHOICES,
-        'count_total': ContainerReturn.objects.count(),
-        'count_month': ContainerReturn.objects.filter(returned_date__gte=today.replace(day=1)).count(),
-        'count_week': ContainerReturn.objects.filter(returned_date__gte=today - timedelta(days=6)).count(),
+        'count_total': counts['total'],
+        'count_month': counts['month'],
+        'count_week': counts['week'],
     })
 
 
@@ -720,6 +765,7 @@ def _atlas_payload():
     return out
 
 
+@gzip_page
 @login_required
 @role_required(*CMS_ROLES)
 def atlas(request):
@@ -754,6 +800,7 @@ def yard_move(request, pk):
 
 # ── Audit log (read-only) ────────────────────────────────────────────────────
 
+@gzip_page
 @login_required
 @role_required(*CMS_ROLES)
 @require_safe
@@ -769,10 +816,11 @@ def audit_log(request):
         qs = qs.filter(action=f['action'])
     if f['user']:
         qs = qs.filter(username=f['user'])
-    for key, lookup in (('from', 'created_at__date__gte'), ('to', 'created_at__date__lte')):
+    # 'to' includes that whole day: everything before the next midnight.
+    for key, lookup, extra in (('from', 'created_at__gte', 0), ('to', 'created_at__lt', 1)):
         try:
-            qs = qs.filter(**{lookup: date.fromisoformat(f[key])})
-        except ValueError:
+            qs = qs.filter(**{lookup: _day_start(date.fromisoformat(f[key]) + timedelta(days=extra))})
+        except (ValueError, OverflowError):
             f[key] = ''
 
     if request.GET.get('export') == 'csv':
@@ -790,7 +838,12 @@ def audit_log(request):
                          label='Audit log', source=_filters_text(f))
         return response
 
-    page = Paginator(qs, PAGE_SIZE).get_page(request.GET.get('page'))
+    today = timezone.localdate()
+    counts = CmsAuditLog.objects.aggregate(
+        total=Count('pk'), week=Count('pk', filter=Q(created_at__gte=_day_start(today - timedelta(days=6)))),
+        today=Count('pk', filter=Q(created_at__gte=_day_start(today),
+                                   created_at__lt=_day_start(today + timedelta(days=1)))))
+    page = _page(request, qs, None if any(f.values()) else counts['total'])
     # Link each entry to its container while that record still exists.
     live = set(CmsContainer.objects.filter(
         pk__in=[e.object_id for e in page.object_list if e.object_type == 'cmscontainer']).values_list('pk', flat=True))
@@ -799,7 +852,6 @@ def audit_log(request):
             if e.object_type == 'cmscontainer' and e.object_id in live else ''
     params = request.GET.copy()
     params.pop('page', None)
-    today = timezone.localdate()
     return render(request, 'cms/audit_log.html', {
         'page': page,
         'f': f,
@@ -807,7 +859,7 @@ def audit_log(request):
         'actions': CmsAuditLog.ACTION_CHOICES,
         'users': CmsAuditLog.objects.exclude(username='').order_by('username')
                      .values_list('username', flat=True).distinct(),
-        'count_today': CmsAuditLog.objects.filter(created_at__date=today).count(),
-        'count_week': CmsAuditLog.objects.filter(created_at__date__gte=today - timedelta(days=6)).count(),
-        'count_total': CmsAuditLog.objects.count(),
+        'count_today': counts['today'],
+        'count_week': counts['week'],
+        'count_total': counts['total'],
     })
