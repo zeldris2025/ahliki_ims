@@ -516,6 +516,207 @@ def apply_pending(rows, user, request=None, filename=''):
     return counts
 
 
+# ── Returned list ────────────────────────────────────────────────────────────
+
+RETURN_COLUMNS = ['Container Code', 'Description', 'Yard', 'Status', 'Owned', 'Vessel Voyage', 'A/Date',
+                  'Delivery Driver', 'Returned Date', 'Return Driver', 'Staff Name', 'Note']
+RETURN_SAMPLE_ROWS = [
+    ['SWLU1234567', "40' dry — rice and flour", 'HQ-ALW-VAI', 'EMPTY', 'SWIRE', 'Southern Lily 2441N', '03/10/2026',
+     'Sione T.', '05/11/2026', 'Example Driver', 'Example Staff', ''],
+    ['PFLU7654321', '', '', '', '', '', '', '', '06/11/2026', 'Example Driver', '', 'Already in a yard: code and date are enough'],
+]
+RETURN_ALIASES = {
+    **{k: v for k, v in HEADER_ALIASES.items()
+       if v in ('code', 'description', 'yard', 'status', 'owner', 'vessel_voyage', 'arrival_date', 'note') and k != 'date'},
+    'containers': 'code', 'containernumbers': 'code', 'descriptions': 'description', 'location': 'location',
+    'deliverydriver': 'driver', 'deliveredby': 'driver', 'arrivaldriver': 'driver',
+    'returneddate': 'returned_date', 'returndate': 'returned_date', 'datereturned': 'returned_date',
+    'returnedon': 'returned_date',
+    # On a list of returns, a plain "Driver" is the one who took the container back (as in this page's export).
+    'driver': 'return_driver', 'returndriver': 'return_driver', 'returneddriver': 'return_driver',
+    'returnedby': 'return_driver', 'staffname': 'staff_name', 'staff': 'staff_name',
+}
+
+
+def parse_returns(text):
+    """Return (rows, errors) for a list of returned containers. Every row needs a code and a returned date.
+    Each row's 'kind' says what the import does with it:
+        yard     the container is in a yard now: it is marked returned
+        history  it is not in a yard (or the return is from before its current visit): added as returned
+        undated  the return is already recorded without a date: the date is filled in
+        skip     this return is already recorded"""
+    table = list(csv.reader(io.StringIO(text)))
+    if not table:
+        raise ImportError_('The file is empty.')
+    head = next((i for i, cells in enumerate(table[:HEADER_SEARCH_ROWS])
+                 if 'code' in [RETURN_ALIASES.get(_key(c)) for c in cells]), None)
+    fields = [RETURN_ALIASES.get(_key(h)) for h in table[head]] if head is not None else []
+    missing = [name for f, name in (('code', 'Container Code'), ('returned_date', 'Returned Date')) if f not in fields]
+    if missing:
+        raise ImportError_('Missing column(s): ' + ', '.join(missing) +
+                           '. Download the template to see the expected headers.')
+    if 'yard' not in fields:   # with a Yard column, Location is where it went (the wharf), as in the export
+        fields = ['yard' if f == 'location' else f for f in fields]
+
+    find_yard, find_owner = _yard_finder(), _owner_finder()
+    statuses = {_key(label): value for value, label in CmsContainer.STATUS_CHOICES}
+    active = {c.code: c for c in CmsContainer.objects.filter(returned=False).select_related('yard', 'owner')}
+    recorded = {}
+    for r in ContainerReturn.objects.select_related('container', 'yard', 'container__owner'):
+        recorded.setdefault(r.container.code, []).append(r)
+    today = timezone.localdate()
+
+    rows, errors, seen, claimed = [], [], {}, {}
+    for line_no, cells in enumerate(table[head + 1:], start=head + 2):
+        if not any(c.strip() for c in cells):
+            continue
+        raw = {}
+        for field, cell in zip(fields, cells):
+            # With two Status columns (start and end), the last one filled is the status it was returned with.
+            if field and (field not in raw or (field == 'status' and cell.strip())):
+                raw[field] = cell.strip()
+        problems = []
+
+        code = normalise_container_code(raw.get('code', ''))
+        if not code:
+            problems.append('Container Code is blank')
+        elif len(code) > 20:
+            problems.append(f'Container Code "{code}" is longer than 20 characters')
+        elif not re.search(r'\d', code):
+            problems.append(f'"{code}" is not a container number')
+
+        dates = {}
+        for field, label in (('returned_date', 'Returned Date'), ('arrival_date', 'A/Date')):
+            try:
+                dates[field] = _parse_date(raw.get(field, ''), label)
+            except ValueError as e:
+                dates[field] = None
+                problems.append(str(e))
+        returned_date, arrival = dates['returned_date'], dates['arrival_date']
+        if not raw.get('returned_date'):
+            problems.append('Returned Date is blank')
+        if returned_date and returned_date > today:
+            problems.append(f'Returned Date {returned_date:%d/%m/%Y} is in the future')
+        if returned_date and arrival and returned_date < arrival:
+            problems.append(f'Returned Date {returned_date:%d/%m/%Y} is before the A/Date {arrival:%d/%m/%Y}')
+        if code and returned_date and (code, returned_date) in seen:
+            problems.append(f'{code} returned on {returned_date:%d/%m/%Y} is also on line {seen[code, returned_date]}')
+
+        yard = find_yard(raw.get('yard'))
+        if raw.get('yard') and not yard:
+            problems.append(f'Yard "{raw["yard"]}" is not one of the yards')
+        status = statuses.get(_key(raw.get('status')))
+        if raw.get('status') and not status:
+            problems.append(f'Status "{raw["status"]}" must be FULL, STORAGE or EMPTY')
+        owner = find_owner(raw['owner']) if raw.get('owner') else None
+        if raw.get('owner') and not owner:
+            problems.append(f'Owned "{raw["owner"]}" is not a shipping line — add it on the Shipping page first')
+
+        kind, target = 'history', None
+        if not problems:
+            past = recorded.get(code, [])
+            current = active.get(code)
+            if current and current.arrival_date and returned_date < current.arrival_date:
+                current = None   # a return from before its current visit
+            same_visit = next((r for r in past if arrival and r.container.arrival_date == arrival), None)
+            undated = [r for r in past if not r.returned_date
+                       and (not arrival or not r.container.arrival_date or r.container.arrival_date == arrival)]
+            if any(r.returned_date == returned_date for r in past):
+                kind = 'skip'
+            elif same_visit and same_visit.returned_date:
+                problems.append(f'{code} that arrived {arrival:%d/%m/%Y} is already recorded as returned on '
+                                f'{same_visit.returned_date:%d/%m/%Y}')
+            elif same_visit:
+                kind, target = 'undated', same_visit
+            elif current:
+                kind, target = 'yard', current
+                if code in claimed:
+                    problems.append(f'{code} is also on line {claimed[code]}, and it is only in a yard once')
+                if yard and yard.pk != current.yard_id:
+                    problems.append(f'{code} is in {current.yard.code}, not {yard.code}. Transfer it first, or leave Yard blank')
+                if arrival and current.arrival_date and arrival != current.arrival_date:
+                    problems.append(f'{code} has A/Date {current.arrival_date:%d/%m/%Y} in the system, not '
+                                    f'{arrival:%d/%m/%Y}. Correct it, or leave A/Date blank')
+            elif len(undated) == 1 and code not in claimed:
+                kind, target = 'undated', undated[0]
+            else:
+                blank = [name for name, v in (('Yard', yard), ('Status', status), ('Owned', owner)) if not v]
+                if blank:
+                    problems.append(f'{code} is not in a yard now, so fill in {", ".join(blank)} to add it to the returned list')
+        if problems:
+            errors.append((line_no, '; '.join(problems)))
+            continue
+        seen[code, returned_date] = line_no
+        if target is not None:
+            claimed[code] = line_no
+
+        box = target.container if kind == 'undated' else target
+        rows.append({
+            'line': line_no, 'kind': kind, 'target': target, 'code': code, 'returned_date': returned_date,
+            'return_driver': raw.get('return_driver', '')[:120], 'staff_name': raw.get('staff_name', '')[:120],
+            # What the file says; blank cells keep what is recorded.
+            'values': {k: v for k, v in {
+                'description': raw.get('description', '')[:255], 'status': status, 'owner': owner,
+                'vessel_voyage': raw.get('vessel_voyage', '')[:120], 'arrival_date': arrival,
+                'driver': raw.get('driver', '')[:120], 'note': raw.get('note', '')}.items() if v},
+            # For the preview: the file's value, or the recorded one.
+            'yard': (target.yard if target is not None else None) or yard,
+            'description': raw.get('description') or (box.description if box else ''),
+            'status': status or (target.status if target is not None else ''),
+            'owner': owner or (box.owner if box else None),
+            'arrival_date': arrival or (box.arrival_date if box else None),
+            'yard_to_save': yard,
+        })
+    return rows, errors
+
+
+@transaction.atomic
+def apply_returns(rows, user, request=None, filename=''):
+    """Write rows from parse_returns(). A blank Staff Name is saved as the person importing."""
+    from . import cms_audit
+    source = f'CSV import {filename}'.strip()
+    counts = {'returned': 0, 'added': 0, 'dated': 0, 'skipped': 0}
+    for row in rows:
+        kind, values = row['kind'], row['values']
+        if kind == 'skip':
+            counts['skipped'] += 1
+            continue
+        if kind == 'undated':
+            record = row['target']
+            before = {'Driver': record.driver, 'Staff': record.staff_name}
+            record.returned_date = row['returned_date']
+            record.driver = row['return_driver'] or record.driver
+            record.staff_name = row['staff_name'] or record.staff_name
+            record.save(update_fields=['returned_date', 'driver', 'staff_name'])
+            changes = {'Returned date': ['', f"{row['returned_date']:%d/%m/%Y}"],
+                       **cms_audit.diff(before, {'Driver': record.driver, 'Staff': record.staff_name})}
+            cms_audit.record(request, 'container_edited', f"{row['code']}: returned date filled in by CSV import",
+                             record.container, row['code'], changes, source, user=user)
+            counts['dated'] += 1
+            continue
+        if kind == 'yard':
+            container = row['target']
+            before = cms_audit.snapshot(container)
+            for k, v in values.items():
+                setattr(container, k, v)
+            changes = cms_audit.diff(before, cms_audit.snapshot(container))
+            if changes:
+                container.save()
+                cms_audit.record(request, 'container_edited', f'{container.code} updated by CSV import',
+                                 container, container.code, changes, source, user=user)
+            counts['returned'] += 1
+        else:
+            # Created as returned: the same code may be in a yard on a later visit.
+            container = CmsContainer.objects.create(code=row['code'], yard=row['yard_to_save'], returned=True,
+                                                    created_by=user, **values)
+            cms_audit.record(request, 'container_added', f'{container.code} added as returned by CSV import',
+                             container, container.code, source=source, user=user)
+            counts['added'] += 1
+        mark_returned(container, row['returned_date'], row['staff_name'] or user.get_full_name() or user.get_username(),
+                      row['return_driver'], user, request=request, source=source)
+    return counts
+
+
 @transaction.atomic
 def devan(pending, yard, arrival_date, user, request=None):
     """Move a pending container into the container list as a full container in `yard`."""

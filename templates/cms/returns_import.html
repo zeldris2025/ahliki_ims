@@ -1,0 +1,108 @@
+{% extends 'cms/import.html' %}
+{# Same upload box, styles and script as the containers import. #}
+{% block title %}Import returned containers — Ah Liki IMS{% endblock %}
+{% block cms_content %}
+
+<div class="cms-head">
+  <div>
+    <h1>Import returned containers</h1>
+    <p>Upload the containers taken back to the wharf, with the returned date and drivers. A return already recorded is not added twice.</p>
+  </div>
+  <div class="cms-actions">
+    <a href="{% url 'cms_returns_template' %}" class="btn btn-secondary">⬇️ Download template</a>
+    <a href="{% url 'cms_returns' %}" class="btn btn-secondary">← Returned</a>
+  </div>
+</div>
+
+{% if not filename %}
+<div class="cms-grid-2" style="align-items:start">
+  <section class="cms-panel">
+    <div class="cms-panel-head"><h2>Upload CSV</h2></div>
+    <form method="post" enctype="multipart/form-data" class="cms-panel-body">
+      {% csrf_token %}
+      {% if file_error %}<div class="alert alert-error">⚠️ {{ file_error }}</div>{% endif %}
+      <label class="cms-drop" id="drop">
+        <input type="file" name="file" accept=".csv,text/csv" id="fileInput">
+        <div class="big">📄</div>
+        <strong id="dropText">Drop a CSV here or click to choose</strong>
+        <span class="cms-sub">Excel: File → Save As → “CSV UTF-8”. Max 5 MB.</span>
+      </label>
+      <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;margin-top:14px">Upload &amp; check</button>
+    </form>
+  </section>
+  <section class="cms-panel">
+    <div class="cms-panel-head"><h2>Columns</h2></div>
+    <div class="cms-panel-body cms-sub" style="line-height:1.7">
+      <div class="cms-cols">{% for c in columns %}<code>{{ c }}</code>{% endfor %}</div>
+      <p style="margin-top:10px"><strong>Always required:</strong> Container Code and Returned Date.<br>
+      <strong>Container in a yard now:</strong> that is enough. Blank cells keep what is recorded.<br>
+      <strong>Container not in a yard:</strong> also fill in Yard, Status and Owned. It goes straight to the returned list.<br>
+      <strong>Yard:</strong> the yard it left from. <strong>Status:</strong> FULL, STORAGE or EMPTY.<br>
+      <strong>Dates:</strong> DD/MM/YYYY (also 2026-10-03, 3-Oct-26).<br>
+      <strong>Delivery Driver</strong> brought it to the yard; <strong>Return Driver</strong> took it back to the wharf.<br>
+      <strong>Staff Name:</strong> blank = you.</p>
+      <p style="margin-top:10px"><strong>Yards:</strong> {% for y in yards %}{{ y.code }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+      <p style="margin-top:6px"><strong>Owned:</strong> {% for o in owners %}{{ o.name }}{% if not forloop.last %}, {% endif %}{% endfor %}
+        — <a href="{% url 'cms_shipping' %}">add more</a></p>
+    </div>
+  </section>
+</div>
+
+{% else %}
+<div class="cms-kpis">
+  <div class="cms-kpi"><div class="cms-kpi-label">📄 File</div><div class="cms-kpi-value" style="font-size:15px;word-break:break-all">{{ filename }}</div></div>
+  <div class="cms-kpi"><div class="cms-kpi-label">Returned from a yard</div><div class="cms-kpi-value">{{ yard_count }}</div><div class="cms-kpi-sub">In a yard now</div></div>
+  <div class="cms-kpi"><div class="cms-kpi-label">Added as returned</div><div class="cms-kpi-value">{{ history_count }}</div><div class="cms-kpi-sub">Not in a yard</div></div>
+  {% if undated_count %}<div class="cms-kpi"><div class="cms-kpi-label">Date filled in</div><div class="cms-kpi-value">{{ undated_count }}</div><div class="cms-kpi-sub">Returned, had no date</div></div>{% endif %}
+  {% if skip_count %}<div class="cms-kpi"><div class="cms-kpi-label">Already recorded</div><div class="cms-kpi-value">{{ skip_count }}</div><div class="cms-kpi-sub">Left as they are</div></div>{% endif %}
+  <div class="cms-kpi{% if errors %} is-alert{% endif %}"><div class="cms-kpi-label">⚠ Rows with errors</div><div class="cms-kpi-value">{{ errors|length }}</div><div class="cms-kpi-sub">{% if errors %}Will be skipped{% else %}All good{% endif %}</div></div>
+</div>
+
+{% if errors %}
+<section class="cms-panel" style="margin-bottom:16px">
+  <div class="cms-panel-head"><div><h2>⚠ Rows that will be skipped</h2><p>Fix these in the file and upload again, or import the valid rows now.</p></div></div>
+  <div class="table-wrap" style="max-height:260px;overflow:auto">
+    <table class="cms-table"><thead><tr><th>Line</th><th>Problem</th></tr></thead>
+      <tbody>{% for line, msg in errors %}<tr><td class="cms-err-line">{{ line }}</td><td>{{ msg }}</td></tr>{% endfor %}</tbody></table>
+  </div>
+</section>
+{% endif %}
+
+<section class="cms-panel">
+  <div class="cms-panel-head"><div><h2>Ready to import</h2><p>{{ rows|length }} valid row{{ rows|length|pluralize }}{% if rows|length > 100 %} — first 100 shown{% endif %}</p></div>
+    <div class="cms-actions">
+      <a href="{% url 'cms_returns_import' %}" class="btn btn-secondary btn-sm">Choose another file</a>
+      {% if rows %}
+      <form method="post">{% csrf_token %}<input type="hidden" name="confirm" value="1">
+        <button type="submit" class="btn btn-primary btn-sm">✓ Import {{ rows|length }} row{{ rows|length|pluralize }}</button></form>
+      {% endif %}
+    </div>
+  </div>
+  {% if rows %}
+  <div class="table-wrap" style="max-height:520px;overflow:auto">
+    <table class="cms-table">
+      <thead><tr><th>Line</th><th></th><th>Container</th><th>Returned date</th><th>Return driver</th><th>Staff name</th><th>Yard</th><th>Status</th><th>Owned</th><th>Vessel voyage</th><th>A/Date</th><th>Delivery driver</th><th>Description</th></tr></thead>
+      <tbody>
+      {% for r in rows|slice:':100' %}
+        <tr><td class="cms-sub">{{ r.line }}</td>
+          <td style="white-space:nowrap">{% if r.kind == 'yard' %}<span class="cms-due ok">Return</span>{% elif r.kind == 'history' %}<span class="cms-due ok">Add as returned</span>{% elif r.kind == 'undated' %}<span class="cms-due warning">Fill in date</span>{% else %}<span class="cms-no">Already recorded</span>{% endif %}</td>
+          <td class="cms-code">{{ r.code }}</td>
+          <td style="white-space:nowrap"><strong>{{ r.returned_date|date:'d M Y' }}</strong></td>
+          <td>{{ r.return_driver|default:'—' }}</td>
+          <td>{% if r.staff_name %}{{ r.staff_name }}{% elif r.kind == 'yard' or r.kind == 'history' %}{{ staff_name }}{% else %}—{% endif %}</td>
+          <td class="cms-yard">{{ r.yard|default:'—' }}</td>
+          <td>{% if r.status %}<span class="cms-status {{ r.status }}">{{ r.status|upper }}</span>{% else %}—{% endif %}</td>
+          <td>{% if r.owner %}<span class="cms-owner">{{ r.owner }}</span>{% else %}—{% endif %}</td>
+          <td>{{ r.values.vessel_voyage|default:'—' }}</td>
+          <td style="white-space:nowrap">{{ r.arrival_date|date:'d M Y'|default:'—' }}</td>
+          <td>{{ r.values.driver|default:'—' }}</td><td>{{ r.description|default:'—' }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="cms-empty"><strong>No valid rows</strong>Fix the errors above and upload again.</div>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

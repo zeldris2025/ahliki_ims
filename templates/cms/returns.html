@@ -9,6 +9,7 @@
     <p>Every container taken back to the wharf, with who handled it.</p>
   </div>
   <div class="cms-actions">
+    <a href="{% url 'cms_returns_import' %}" class="btn btn-secondary">⬆️ Import CSV</a>
     <a href="?{{ query }}{% if query %}&{% endif %}export=csv" class="btn btn-secondary">⬇️ Export CSV</a>
   </div>
 </div>

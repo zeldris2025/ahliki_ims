@@ -33,6 +33,8 @@ IMPORT_SESSION_KEY = 'cms_import_csv'
 IMPORT_NAME_KEY = 'cms_import_name'
 PENDING_SESSION_KEY = 'cms_pending_csv'
 PENDING_NAME_KEY = 'cms_pending_name'
+RETURNS_SESSION_KEY = 'cms_returns_csv'
+RETURNS_NAME_KEY = 'cms_returns_name'
 
 SORTS = {
     'code': 'code', '-code': '-code',
@@ -724,6 +726,62 @@ def returns(request):
         'count_month': counts['month'],
         'count_week': counts['week'],
     })
+
+
+@login_required
+@role_required(*CMS_ROLES)
+def returns_import(request):
+    """Upload returned containers as CSV, with the returned date and drivers: check it first, then confirm."""
+    if request.method == 'POST' and request.POST.get('confirm'):
+        text = request.session.get(RETURNS_SESSION_KEY)
+        if not text:
+            messages.error(request, 'The upload expired — choose the file again.')
+            return redirect('cms_returns_import')
+        rows, errors = cms_csv.parse_returns(text)
+        if not rows:
+            messages.error(request, 'Nothing to import.')
+            return redirect('cms_returns_import')
+        filename = request.session.get(RETURNS_NAME_KEY, '')
+        counts = cms_csv.apply_returns(rows, request.user, request=request, filename=filename)
+        del request.session[RETURNS_SESSION_KEY]
+        parts = [f"{counts['returned']} returned from a yard", f"{counts['added']} added to the returned list"]
+        if counts['dated']:
+            parts.append(f"{counts['dated']} returned date(s) filled in")
+        if counts['skipped']:
+            parts.append(f"{counts['skipped']} already recorded")
+        if errors:
+            parts.append(f'{len(errors)} row(s) with errors skipped')
+        result = ', '.join(parts)
+        cms_audit.record(request, 'imported', f"Imported {filename or 'CSV file'} to Returned: {result}",
+                         label=filename, changes={k.capitalize(): ['', str(v)] for k, v in counts.items()},
+                         source='CSV import')
+        messages.success(request, f'Import complete — {result}.')
+        return redirect('cms_returns')
+
+    context = {'columns': cms_csv.RETURN_COLUMNS, 'yards': Yard.objects.filter(is_active=True),
+               'owners': ShippingLine.objects.all()}
+    if request.method == 'POST':
+        upload = request.FILES.get('file')
+        try:
+            text = _read_upload(upload)
+            rows, errors = cms_csv.parse_returns(text)
+        except cms_csv.ImportError_ as e:
+            context['file_error'] = str(e)
+        else:
+            request.session[RETURNS_SESSION_KEY] = text
+            request.session[RETURNS_NAME_KEY] = upload.name[:120]
+            kinds = Counter(r['kind'] for r in rows)
+            context.update({'filename': upload.name, 'rows': rows, 'errors': errors,
+                            'yard_count': kinds['yard'], 'history_count': kinds['history'],
+                            'undated_count': kinds['undated'], 'skip_count': kinds['skip'],
+                            'staff_name': _staff_name(request.user)})
+    return render(request, 'cms/returns_import.html', context)
+
+
+@login_required
+@role_required(*CMS_ROLES)
+def returns_import_template(request):
+    return _template_csv('returned_containers_template.csv', cms_csv.RETURN_COLUMNS, cms_csv.RETURN_SAMPLE_ROWS)
 
 
 @login_required

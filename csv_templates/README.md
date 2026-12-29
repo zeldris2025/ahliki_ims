@@ -127,3 +127,27 @@ page (`/cms/pending/`). Import it with **⬆️ Import CSV** there: preview firs
 | Note | no | |
 
 The header may sit under a title (first 10 rows). On an update, blank cells keep what is recorded.
+
+## Returned containers (CMS)
+
+**returned_containers_template.csv** is the file the CMS serves from **⬇️ Download template** on the import page.
+Import it with **⬆️ Import CSV** on the Returned page (`/cms/returned/import/`): preview first, nothing saved until
+you confirm. Delete the two example rows first.
+
+| Column | Required | Notes |
+| --- | --- | --- |
+| Container Code | yes | A code in a yard is marked returned |
+| Description | no | |
+| Yard | see notes | The yard it left from. Needed when the container is not in a yard now; if it is, it must be that yard or blank |
+| Status | see notes | `FULL`, `STORAGE` or `EMPTY` when it left. Needed when it is not in a yard now |
+| Owned | see notes | Shipping line. Needed when it is not in a yard now |
+| Vessel Voyage | no | |
+| A/Date | no | `DD/MM/YYYY`. Tells two visits of the same container apart |
+| Delivery Driver | no | Brought it to the yard |
+| Returned Date | yes | `DD/MM/YYYY`; not in the future and not before the A/Date |
+| Return Driver | no | Took it back to the wharf. A plain `Driver` column is read as this |
+| Staff Name | no | Blank = the person importing |
+| Note | no | |
+
+A return already recorded (same code and returned date) is left alone. One recorded without a date gets its date
+filled in. The same code can be on several rows, one per visit. Blank cells keep what is recorded.
