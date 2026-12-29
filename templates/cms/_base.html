@@ -15,6 +15,22 @@
   </nav>
   {% block cms_content %}{% endblock %}
   <datalist id="driverList">{% for d in drivers %}<option value="{{ d }}">{% endfor %}</datalist>
+  <script>
+  // Vessel and driver dropdowns: "Other…" takes a new name; saving the container also adds it to the list.
+  document.querySelectorAll('select[data-other]').forEach(select => {
+    const other = new Option('＋ Other…', '');
+    select.add(other);
+    let previous = select.selectedIndex;
+    select.addEventListener('change', () => {
+      if (select.selectedOptions[0] === other) {
+        const name = (prompt('Enter the ' + select.dataset.other + ' name') || '').trim().slice(0, 120);
+        if (name) { select.add(new Option(name, name), other); select.value = name; }
+        else select.selectedIndex = previous;
+      }
+      previous = select.selectedIndex;
+    });
+  });
+  </script>
 </div>
 {% endwith %}
 {% endblock %}

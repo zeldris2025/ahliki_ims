@@ -338,7 +338,7 @@ class ShipmentTrackingAdmin(admin.ModelAdmin):
 
 
 # ── CMS — Container Management ────────────────────────────────────────────────
-from .models import CmsContainer, ContainerReturn, ShippingLine, Yard  # noqa: E402
+from .models import CmsContainer, ContainerReturn, Driver, ShippingLine, VesselVoyage, Yard  # noqa: E402
 
 
 @admin.register(Yard)
@@ -352,6 +352,50 @@ class YardAdmin(admin.ModelAdmin):
 class ShippingLineAdmin(admin.ModelAdmin):
     list_display = ['name', 'return_days']
     search_fields = ['name']
+
+
+class PickListAdmin(CSVImportMixin, admin.ModelAdmin):
+    """The names offered in a CMS dropdown: add them one by one, or import a CSV."""
+    list_display = ['name', 'is_active', 'created_at']
+    list_editable = ['is_active']
+    list_filter = ['is_active']
+    search_fields = ['name']
+
+    def import_csv_row(self, row):
+        name = ' '.join(row.get('name', '').split())
+        if not name:
+            raise ValueError('the name is blank')
+        entry = self.model.objects.filter(name__iexact=name).first()
+        created = entry is None
+        if created:
+            entry = self.model(name=name)
+        if row.get('is_active'):
+            entry.is_active = to_bool(row['is_active'])
+        try:
+            entry.full_clean()
+        except forms.ValidationError as exc:
+            raise ValueError(' '.join(exc.messages))
+        entry.save()
+        return 'created' if created else 'updated'
+
+
+@admin.register(VesselVoyage)
+class VesselVoyageAdmin(PickListAdmin):
+    csv_columns = [('name', True, 'Vessel and voyage, e.g. Southern Lily 2441N. '
+                                  'The heading can also be Vessel Voyage, Vessel or Voyage.'),
+                   ('is_active', False, 'yes/no: no hides it from the dropdown. New names default to yes.')]
+    csv_sample_rows = [['Southern Lily 2441N', 'yes'], ['Capitaine Quiros 112', 'yes']]
+    csv_aliases = {'name': 'name', 'vesselvoyage': 'name', 'vesselvoyages': 'name', 'vessel': 'name',
+                   'vessels': 'name', 'vesselname': 'name', 'voyage': 'name', 'isactive': 'is_active', 'active': 'is_active'}
+
+
+@admin.register(Driver)
+class DriverAdmin(PickListAdmin):
+    csv_columns = [('name', True, "The driver's name. The heading can also be Driver or Driver Name."),
+                   ('is_active', False, 'yes/no: no hides them from the dropdown. New names default to yes.')]
+    csv_sample_rows = [['Sione T.', 'yes'], ['Example Driver', 'yes']]
+    csv_aliases = {'name': 'name', 'driver': 'name', 'drivers': 'name', 'drivername': 'name',
+                   'isactive': 'is_active', 'active': 'is_active'}
 
 
 class ContainerReturnInline(admin.TabularInline):

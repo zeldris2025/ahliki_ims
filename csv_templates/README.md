@@ -9,6 +9,8 @@ Where to import (superuser / staff login required):
 | Categories | Inventory → Categories | `/admin/inventory/category/import-csv/` |
 | Suppliers | Inventory → Suppliers | `/admin/inventory/supplier/import-csv/` |
 | Products | Inventory → Products | `/admin/inventory/product/import-csv/` |
+| Vessel voyages | Inventory → Vessel voyages | `/admin/inventory/vesselvoyage/import-csv/` |
+| Drivers | Inventory → Drivers | `/admin/inventory/driver/import-csv/` |
 
 On each of those list pages there are two buttons at the top right: **Import CSV** and
 **Download CSV template**.
@@ -20,6 +22,7 @@ On each of those list pages there are two buttons at the top right: **Import CSV
 * Rows are **upserted**: matched on the unique key, created if new, updated if it already exists.
   * Category / Supplier key = `name`
   * Product key = `sku`
+  * Vessel voyage / Driver key = `name` (capitals don't matter)
 * On an update, blank optional cells leave the existing value alone.
 * Blank rows are skipped. A bad row is reported by line number and the rest still import.
 
@@ -31,6 +34,13 @@ On each of those list pages there are two buttons at the top right: **Import CSV
 | --- | --- | --- |
 | name | yes | Unique key |
 | description | no | Free text |
+
+**vesselvoyage_template.csv** and **driver_template.csv** (the names offered in the CMS dropdowns)
+
+| Column | Required | Notes |
+| --- | --- | --- |
+| name | yes | Unique key. `Vessel Voyage` or `Driver` also work as the heading |
+| is_active | no | `no` hides the name from the dropdown; new names default to yes |
 
 **suppliers_template.csv**
 

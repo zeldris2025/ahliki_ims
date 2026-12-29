@@ -23,7 +23,7 @@ from django.views.decorators.http import require_POST, require_safe
 from . import cms_audit, cms_csv
 from .forms import (CmsContainerForm, ContainerReturnForm, ContainerTransferForm, DevanForm, PendingContainerForm,
                     ShippingLineForm)
-from .models import CmsAuditLog, CmsContainer, ContainerReturn, PendingContainer, ShippingLine, Yard
+from .models import CmsAuditLog, CmsContainer, ContainerReturn, Driver, PendingContainer, ShippingLine, Yard
 from .views import role_required
 
 CMS_ROLES = ('admin', 'manager', 'custom_broker')
@@ -53,9 +53,10 @@ def _safe_next(request, default):
 
 
 def _drivers():
-    """Every driver name used so far — offered as suggestions in driver fields."""
+    """Drivers on the list in the admin, and every name used so far: suggestions for Return and Transfer."""
     names = CmsContainer.objects.exclude(driver='').order_by().values_list('driver', flat=True).union(
-        ContainerReturn.objects.exclude(driver='').order_by().values_list('driver', flat=True))
+        ContainerReturn.objects.exclude(driver='').order_by().values_list('driver', flat=True),
+        Driver.objects.filter(is_active=True).order_by().values_list('name', flat=True))
     return sorted(names, key=str.lower)
 
 
@@ -240,6 +241,7 @@ def container_add(request):
         container = form.save(commit=False)
         container.created_by = request.user
         container.save()
+        form.save_new_names()
         cms_audit.record(request, 'container_added', f'{container.code} added to {container.yard}', container,
                          container.code, {k: ['', v] for k, v in cms_audit.snapshot(container).items()
                                           if v and k != 'Returned'})
@@ -265,6 +267,7 @@ def container_edit(request, pk):
     form = CmsContainerForm(request.POST or None, instance=container)
     if request.method == 'POST' and form.is_valid():
         form.save()
+        form.save_new_names()
         changes = cms_audit.diff(before, cms_audit.snapshot(container))
         if changes:
             cms_audit.record(request, 'container_edited', f'{container.code} edited: {", ".join(changes)}',
@@ -536,6 +539,7 @@ def pending_detail(request, pk):
                 changes = cms_audit.diff(before, cms_audit.snapshot(item, cms_audit.PENDING_FIELDS))
                 if changes:
                     form.save()
+                    form.save_new_names()
                     cms_audit.record(request, 'pending_edited', f'{item.code} edited: {", ".join(changes)}', item,
                                      item.code, changes, 'Pending')
                 if devanning:

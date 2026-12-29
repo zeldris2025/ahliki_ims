@@ -2,6 +2,7 @@ from django.db import models
 from decimal import Decimal
 from django.contrib.auth.models import User
 from django.utils import timezone
+from django.db.models.functions import Lower
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 
@@ -835,6 +836,36 @@ class ShippingLine(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class PickListEntry(models.Model):
+    """A name offered in a CMS dropdown, kept in the admin (typed in or imported from CSV).
+    Containers store the name itself, so changing the list never changes a container."""
+    name = models.CharField(max_length=120)
+    is_active = models.BooleanField(default=True, help_text='Untick to hide it from the dropdown')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        abstract = True
+        ordering = ['name']
+        constraints = [models.UniqueConstraint(Lower('name'), name='%(class)s_unique_name',
+                                               violation_error_message='That name is already on the list.')]
+
+    def __str__(self):
+        return self.name
+
+    def clean(self):
+        self.name = ' '.join(self.name.split())
+
+
+class VesselVoyage(PickListEntry):
+    class Meta(PickListEntry.Meta):
+        verbose_name = 'Vessel voyage'
+
+
+class Driver(PickListEntry):
+    class Meta(PickListEntry.Meta):
+        verbose_name = 'Driver'
 
 
 class CmsContainer(models.Model):

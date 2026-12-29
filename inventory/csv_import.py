@@ -1,5 +1,6 @@
 import csv
 import io
+import re
 
 from django.contrib import messages
 from django.http import HttpResponse
@@ -19,6 +20,7 @@ class CSVImportMixin:
     change_list_template = 'admin/csv_import_change_list.html'
     csv_columns = []
     csv_sample_rows = []
+    csv_aliases = {}    # other headings accepted, lower case with only letters and digits: {'vesselname': 'name'}
 
     def get_urls(self):
         info = self.model._meta.app_label, self.model._meta.model_name
@@ -65,7 +67,14 @@ class CSVImportMixin:
                 return redirect(request.path)
 
             reader = csv.DictReader(io.StringIO(text))
-            headers = [h.strip() for h in (reader.fieldnames or [])]
+            headers = [self.csv_aliases.get(re.sub(r'[^a-z0-9]', '', h.lower()), h.strip())
+                       for h in (reader.fieldnames or [])]
+            reader.fieldnames = headers
+            twice = [c[0] for c in self.csv_columns if headers.count(c[0]) > 1]
+            if twice:
+                self.message_user(request, 'More than one column could be "%s". Keep only one of them.' % twice[0],
+                                  messages.ERROR)
+                return redirect(request.path)
             required = [c[0] for c in self.csv_columns if c[1]]
             missing = [c for c in required if c not in headers]
             if missing:

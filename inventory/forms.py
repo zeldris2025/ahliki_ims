@@ -402,15 +402,66 @@ class ShipmentTrackingForm(forms.ModelForm):
 
 # ── CMS: Container Management (Customs Broker) ────────────────────────────────
 
-from django.db.models import Q  # noqa: E402
-from .models import CmsContainer, PendingContainer, ShippingLine, Yard  # noqa: E402
+from django.db import IntegrityError, transaction  # noqa: E402
+from django.db.models import Q, Value  # noqa: E402
+from .models import CmsContainer, Driver, PendingContainer, ShippingLine, VesselVoyage, Yard  # noqa: E402
 
 
 def normalise_container_code(code):
     return re.sub(r'\s+', '', code or '').upper()
 
 
-class CmsContainerForm(forms.ModelForm):
+def use_pick_lists(form):
+    """Turn the form's vessel and driver fields into dropdowns of the names kept in the admin.
+    The value the form already has is always offered too, so an older container keeps its own.
+    The fields still accept any text: "Other…" (templates/cms/_base.html) takes a new name, which
+    save_new_names() puts on the list."""
+    entries = VesselVoyage.objects.filter(is_active=True).order_by().values_list(Value('vessel_voyage'), 'name').union(
+        Driver.objects.filter(is_active=True).order_by().values_list(Value('driver'), 'name'))
+    names = {'vessel_voyage': [], 'driver': []}
+    for field, name in entries:     # both lists in one query
+        names[field].append(name)
+    for field, label in (('vessel_voyage', 'vessel'), ('driver', 'driver')):
+        if field not in form.fields:
+            continue
+        current = str(form[field].value() or '').strip()
+        options = sorted({*names[field], current} - {''}, key=str.lower)
+        form.fields[field].widget = forms.Select(
+            choices=[('', f'— select {label} —')] + [(name, name) for name in options], attrs={'data-other': label})
+
+
+PICK_LISTS = {'vessel_voyage': VesselVoyage, 'driver': Driver}
+
+
+class PickListMixin:
+    """For forms with vessel or driver dropdowns: new names are saved to the list for next time."""
+
+    def _clean_name(self, field):
+        name = ' '.join(self.cleaned_data[field].split())
+        if not name or field not in self.changed_data:
+            return self.cleaned_data[field]     # an older container keeps its name as it is
+        entry = PICK_LISTS[field].objects.filter(name__iexact=name).first()
+        return entry.name if entry else name    # typed in other capitals: use the list's spelling
+
+    def clean_vessel_voyage(self):
+        return self._clean_name('vessel_voyage')
+
+    def clean_driver(self):
+        return self._clean_name('driver')
+
+    def save_new_names(self):
+        """Call once the container is saved. A name hidden in the admin stays hidden."""
+        for field, model in PICK_LISTS.items():
+            name = self.cleaned_data.get(field)
+            if name and field in self.changed_data and not model.objects.filter(name__iexact=name).exists():
+                try:
+                    with transaction.atomic():
+                        model.objects.create(name=name)
+                except IntegrityError:
+                    pass    # someone else added it at the same moment
+
+
+class CmsContainerForm(PickListMixin, forms.ModelForm):
     class Meta:
         model = CmsContainer
         fields = ['code', 'description', 'yard', 'status', 'owner', 'vessel_voyage', 'arrival_date', 'driver', 'note']
@@ -418,10 +469,7 @@ class CmsContainerForm(forms.ModelForm):
             'code': forms.TextInput(attrs={'placeholder': 'e.g. SWLU1234567', 'autocomplete': 'off',
                                            'autofocus': True}),
             'description': forms.TextInput(attrs={'placeholder': "e.g. 40' reefer — frozen chicken"}),
-            'vessel_voyage': forms.TextInput(attrs={'placeholder': 'e.g. Southern Lily 2441N'}),
             'arrival_date': forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
-            'driver': forms.TextInput(attrs={'placeholder': 'Who delivered it', 'list': 'driverList',
-                                             'autocomplete': 'off'}),
             'note': forms.Textarea(attrs={'rows': 3, 'placeholder': 'Seal number, damage, who to call…'}),
         }
 
@@ -433,6 +481,7 @@ class CmsContainerForm(forms.ModelForm):
         self.fields['yard'].queryset = yards
         self.fields['yard'].empty_label = '— select yard —'
         self.fields['owner'].empty_label = '— select owner —'
+        use_pick_lists(self)
 
     def clean_code(self):
         code = normalise_container_code(self.cleaned_data['code'])
@@ -444,7 +493,7 @@ class CmsContainerForm(forms.ModelForm):
         return code
 
 
-class PendingContainerForm(forms.ModelForm):
+class PendingContainerForm(PickListMixin, forms.ModelForm):
     class Meta:
         model = PendingContainer
         fields = ['code', 'description', 'owner', 'vessel_voyage', 'eta', 'note']
@@ -456,6 +505,7 @@ class PendingContainerForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['owner'].empty_label = '— not known yet —'
+        use_pick_lists(self)
 
     def clean_code(self):
         code = normalise_container_code(self.cleaned_data['code'])
