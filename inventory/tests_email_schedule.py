@@ -60,10 +60,10 @@ class EmailScheduleTests(TestCase):
                          [('Full', 1, 33), ('Empty', 2, 67)])
         self.assertIn('2 of 3 are past their return date (67%). PFL has the most: 1.', ctx['points'])
 
-    def test_sent_from_agent_with_csv(self):
+    def test_sent_from_the_cms_mailbox_with_csv(self):
         self.assertEqual(send(self.schedule), 'Sent to boss@example.com, broker@example.com')
         msg = mail.outbox[0]
-        self.assertEqual(msg.from_email, 'agent@ahliki.com')
+        self.assertEqual((msg.from_email, msg.mailbox), ('cms@ahliki.com', 'cms@ahliki.com'))
         self.assertEqual(msg.to, ['boss@example.com', 'broker@example.com'])
         self.assertIn('2 overdue', msg.subject)
         html = msg.alternatives[0][0]
@@ -109,14 +109,14 @@ class EmailScheduleTests(TestCase):
         resp = self.client.post(reverse('admin:inventory_emailschedule_add'), {
             'name': 'Morning yard report', 'enabled': 'on', 'recipients': 'a@example.com\nb@example.com',
             'sender': 'agent@ahliki.com', 'send_time': '06:30', 'days': ['0', '1', '2', '3', '4'],
-            'covers_days': '1'})
+            'covers_days': '1', 'report': 'yard', 'frequency': 'daily', 'month_day': '1'})
         self.assertEqual(resp.status_code, 302)
         s = EmailSchedule.objects.get(name='Morning yard report')
         self.assertEqual((s.days, s.days_display(), s.recipient_list()),
                          ('0,1,2,3,4', 'Mon, Tue, Wed, Thu, Fri', ['a@example.com', 'b@example.com']))
         bad = self.client.post(reverse('admin:inventory_emailschedule_add'), {
             'name': 'x', 'recipients': 'not-an-address', 'sender': 'agent@ahliki.com', 'send_time': '06:30',
-            'days': ['0'], 'covers_days': '1'})
+            'days': ['0'], 'covers_days': '1', 'report': 'yard', 'frequency': 'daily', 'month_day': '1'})
         self.assertContains(bad, 'is not an email address')
         self.assertContains(self.client.get(reverse('admin:inventory_emailschedule_preview', args=[s.pk])),
                             'Morning yard report')

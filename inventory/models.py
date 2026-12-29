@@ -1,6 +1,7 @@
 from django.db import models
 from decimal import Decimal
 from django.contrib.auth.models import User
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.utils import timezone
 from django.db.models.functions import Lower
 from django.db.models.signals import post_save
@@ -1156,21 +1157,104 @@ class CmsAuditLog(models.Model):
         raise PermissionError('The CMS audit log is read-only.')
 
 
+CMS_SENDER = 'cms@ahliki.com'
+
+
+def split_addresses(text):
+    """Email addresses typed one per line, or separated by commas, spaces or semicolons."""
+    import re
+    return [a for a in re.split(r'[\s,;]+', text or '') if a]
+
+
+def default_email_actions():
+    """Every CMS action except CSV exports, which change nothing."""
+    return ','.join(value for value, _ in CmsAuditLog.ACTION_CHOICES if value != 'exported')
+
+
+class CmsEmailSettings(models.Model):
+    """Who is emailed about changes in the CMS, and from which mailbox. One row, edited in the admin.
+    Each CmsAuditLog entry with a ticked action is emailed (inventory/cms_notify.py)."""
+    enabled = models.BooleanField(default=True, verbose_name='Send notification emails')
+    sender = models.EmailField(default=CMS_SENDER, verbose_name='Send from',
+                               help_text='Emails come from this mailbox. It must be a mailbox in the Ah Liki Office 365.')
+    recipients = models.TextField(blank=True, verbose_name='Send to',
+                                  help_text='Who receives the emails: one address per line, or separated by commas. '
+                                            'Nothing is sent while this is empty.')
+    actions = models.TextField(blank=True, default=default_email_actions, verbose_name='Email about')
+    last_sent_at = models.DateTimeField(null=True, blank=True, editable=False)
+    last_result = models.CharField(max_length=255, blank=True, editable=False)
+
+    class Meta:
+        verbose_name = 'CMS email notifications'
+        verbose_name_plural = 'CMS email notifications'
+
+    def __str__(self):
+        return 'CMS email notifications'
+
+    @classmethod
+    def load(cls):
+        """The saved settings; before anyone has saved them, the defaults (no recipients, so nothing is sent)."""
+        return cls.objects.filter(pk=1).first() or cls(pk=1)
+
+    def recipient_list(self):
+        return split_addresses(self.recipients)
+
+    def action_list(self):
+        return [a for a in (self.actions or '').split(',') if a]
+
+    def wants(self, action):
+        return self.enabled and action in self.action_list() and bool(self.recipient_list())
+
+
+class CmsEmail(models.Model):
+    """A CMS audit log entry to be emailed. Entries made by one click (e.g. a CSV import) share a batch
+    and go out as one email. Kept after sending, so the admin shows what was sent."""
+    entry = models.ForeignKey(CmsAuditLog, on_delete=models.CASCADE, related_name='emails', editable=False)
+    batch = models.UUIDField(db_index=True, editable=False)
+    created_at = models.DateTimeField(default=timezone.now, db_index=True, editable=False)
+    claimed_at = models.DateTimeField(null=True, blank=True, editable=False)   # a process is sending it now
+    next_try_at = models.DateTimeField(null=True, blank=True, editable=False)
+    attempts = models.PositiveSmallIntegerField(default=0, editable=False)
+    sent_at = models.DateTimeField(null=True, blank=True, db_index=True, editable=False)
+    sent_to = models.TextField(blank=True, editable=False)
+    error = models.CharField(max_length=500, blank=True, editable=False)
+
+    class Meta:
+        ordering = ['-created_at', '-pk']
+        verbose_name = 'CMS email'
+        verbose_name_plural = 'CMS emails sent'
+
+    def __str__(self):
+        return f'{self.entry.object_label}: {self.entry.get_action_display()}'
+
+
 class EmailSchedule(models.Model):
-    """A container yard report emailed on a timetable, set up in the admin. The scheduler
-    (inventory/scheduler.py) sends each enabled schedule once on each of its days, at its time."""
-    DEFAULT_SENDER = 'agent@ahliki.com'
+    """A container report emailed on a timetable, set up on the CMS Reports page or in the admin. The scheduler
+    (inventory/scheduler.py) sends each enabled schedule once on each day it is due, at its time."""
+    DEFAULT_SENDER = CMS_SENDER
+    REPORT_YARD, REPORT_MOVEMENTS = 'yard', 'movements'
+    REPORTS = [(REPORT_YARD, 'Yard report: what is in the yards, and what is overdue'),
+               (REPORT_MOVEMENTS, 'Movements report: everything done in the period, and by whom')]
+    DAILY, WEEKLY, MONTHLY = 'daily', 'weekly', 'monthly'
+    FREQUENCIES = [(DAILY, 'Daily'), (WEEKLY, 'Weekly'), (MONTHLY, 'Monthly')]
     WEEKDAYS = [('0', 'Mon'), ('1', 'Tue'), ('2', 'Wed'), ('3', 'Thu'), ('4', 'Fri'), ('5', 'Sat'), ('6', 'Sun')]
 
     name = models.CharField(max_length=100, default='Container yard report')
     enabled = models.BooleanField(default=True)
+    report = models.CharField(max_length=20, choices=REPORTS, default=REPORT_YARD)
+    frequency = models.CharField(max_length=10, choices=FREQUENCIES, default=DAILY)
     recipients = models.TextField(help_text='Email addresses to send to: one per line, or separated by commas.')
     sender = models.EmailField(default=DEFAULT_SENDER,
                                help_text='Sent from this mailbox. It must be a mailbox in the Ah Liki Office 365.')
     send_time = models.TimeField(default='07:00', help_text='Apia time.')
+    # Weekdays: the days a daily report is sent, or the one day of a weekly report.
     days = models.CharField(max_length=20, default='0,1,2,3,4,5,6', help_text='The days it is sent.')
+    month_day = models.PositiveSmallIntegerField(
+        default=1, verbose_name='Day of the month', validators=[MinValueValidator(1), MaxValueValidator(31)],
+        help_text='Monthly reports are sent on this day and cover the month before. '
+                  'In a shorter month, 29 to 31 means its last day.')
     covers_days = models.PositiveSmallIntegerField(
-        default=1, help_text='New and returned containers from the last this many days (1 = the last 24 hours).')
+        default=1, help_text='Daily reports: how many days back to cover (1 = the last 24 hours).')
     created_at = models.DateTimeField(auto_now_add=True)
     last_sent_at = models.DateTimeField(null=True, blank=True, editable=False)
     last_result = models.CharField(max_length=255, blank=True, editable=False)
@@ -1189,15 +1273,34 @@ class EmailSchedule(models.Model):
         return f'email_schedule:{self.pk}'
 
     def recipient_list(self):
-        import re
-        return [a for a in re.split(r'[\s,;]+', self.recipients or '') if a]
+        return split_addresses(self.recipients)
 
     def day_list(self):
         return [d for d in (self.days or '').split(',') if d]
 
     def days_display(self):
         picked = self.day_list()
+        if self.frequency == self.MONTHLY:
+            return f'Day {self.month_day} of each month'
+        if self.frequency == self.WEEKLY:
+            return ', '.join(f'Every {label}' for value, label in self.WEEKDAYS if value in picked) or 'Never'
         if len(picked) == 7:
             return 'Every day'
         return ', '.join(label for value, label in self.WEEKDAYS if value in picked) or 'Never'
     days_display.short_description = 'Days'
+
+    def period(self, now=None):
+        """(start, end, wording) of what a report sent now covers: a daily one the last day(s) up to now,
+        a weekly one the 7 full days before today, a monthly one the calendar month before."""
+        from datetime import timedelta
+        now = timezone.localtime(now) if now else timezone.localtime()
+        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        if self.frequency == self.WEEKLY:
+            start = midnight - timedelta(days=7)
+            return start, midnight, f'{start:%d %b} to {midnight - timedelta(days=1):%d %b %Y}'
+        if self.frequency == self.MONTHLY:
+            end = midnight.replace(day=1)
+            start = (end - timedelta(days=1)).replace(day=1)
+            return start, end, f'{start:%B %Y}'
+        days = self.covers_days or 1
+        return now - timedelta(days=days), None, 'the last 24 hours' if days == 1 else f'the last {days} days'

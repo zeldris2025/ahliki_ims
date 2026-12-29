@@ -99,6 +99,7 @@ SECTIONS = (
         NavItem('Returns', 'cms_returns', 'undo', CMS, match=('cms_return*',)),
         NavItem('Atlas Map', 'cms_atlas', 'map', CMS, match=('cms_atlas', 'cms_yard_move')),
         NavItem('CMS Audit Log', 'cms_audit_log', 'shield', CMS),
+        NavItem('CMS Reports', 'cms_reports', 'chart', ('admin',), match=('cms_report*',)),
     )),
     NavSection('Integrations', (
         NavItem('LS Central', 'ls_central:status', 'refresh', ('admin',)),

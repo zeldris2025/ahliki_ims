@@ -1,0 +1,7 @@
+{% extends "admin/change_form.html" %}
+{% block object-tools-items %}<li><a href="{% url 'admin:inventory_cmsemail_changelist' %}">Emails sent</a></li>
+<li><a href="{% url 'admin:inventory_cmsemailsettings_preview' %}" target="_blank">Preview</a></li>{% endblock %}
+{% block submit_buttons_bottom %}<div class="submit-row">
+  <input type="submit" value="Save" class="default" name="_save">
+  <input type="submit" value="Save and send a test email" name="_test">
+</div>{% endblock %}

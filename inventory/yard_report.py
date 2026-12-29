@@ -1,8 +1,10 @@
-"""The container yard report emailed by the schedules set up in the admin (EmailSchedule).
+"""The container yard report emailed by the schedules set up on the CMS Reports page (EmailSchedule),
+and the sending of every scheduled report.
 
 A short summary first (numbers and key points), then charts: containers per yard, overdue
 containers per shipping line and the full / storage / empty mix. Every container is in the attached CSV.
 """
+from calendar import monthrange
 from datetime import timedelta
 
 from django.conf import settings
@@ -34,9 +36,11 @@ def _bars(rows):
     return out
 
 
-def build_context(covers_days=1, now=None):
+def build_context(covers_days=1, now=None, period=None):
+    """`period` is (start, end or None for now, wording); without it, the last `covers_days` days."""
     now = now or timezone.localtime()
-    since = now - timedelta(days=covers_days)
+    since, until, period_label = period or (
+        now - timedelta(days=covers_days), None, 'the last 24 hours' if covers_days == 1 else f'the last {covers_days} days')
     active = list(CmsContainer.objects.filter(returned=False).select_related('yard', 'owner')
                   .order_by('arrival_date', 'code'))
 
@@ -51,9 +55,13 @@ def build_context(covers_days=1, now=None):
 
     new = list(CmsContainer.objects.filter(created_at__gte=since).select_related('yard', 'owner')
                .order_by('created_at'))
+    if until:
+        new = [c for c in new if c.created_at < until]
     returned = list(ContainerReturn.objects.filter(
         Q(returned_date__gte=since.date()) | Q(returned_date__isnull=True, created_at__gte=since))
         .select_related('container__owner', 'yard').order_by('returned_date', 'created_at'))
+    if until:   # the end is the midnight after the last day
+        returned = [r for r in returned if (r.returned_date < until.date() if r.returned_date else r.created_at < until)]
     empties = sorted((c for c in active if c.status == CmsContainer.STATUS_EMPTY),
                      key=lambda c: (c.yard.code, c.arrival_date or now.date(), c.code))
 
@@ -101,7 +109,7 @@ def build_context(covers_days=1, now=None):
     return {
         'now': now,
         'since': since,
-        'covers_days': covers_days,
+        'period_label': period_label,
         'yards': yard_rows,
         'yard_chart': yard_chart,
         'overdue_chart': overdue_chart,
@@ -126,8 +134,18 @@ def build_context(covers_days=1, now=None):
     }
 
 
+def use_cms_mailbox(msg):
+    """Send from the CMS mailbox itself when that is the sender (other senders keep going through the usual one)."""
+    from .models import CmsEmailSettings
+    if msg.from_email.lower() == CmsEmailSettings.load().sender.lower():
+        msg.mailbox = msg.from_email
+
+
 def build_message(schedule):
-    ctx = build_context(schedule.covers_days or 1)
+    if schedule.report == EmailSchedule.REPORT_MOVEMENTS:
+        from . import movements_report
+        return movements_report.build_message(schedule)
+    ctx = build_context(period=schedule.period())
     ctx['schedule'] = schedule
     subject = (f"{schedule.name} {ctx['now']:%a %d %b %Y}: {ctx['total']} in yards, "
                f"{len(ctx['new'])} new, {len(ctx['returned'])} returned")
@@ -136,6 +154,7 @@ def build_message(schedule):
     msg = EmailMultiAlternatives(subject, render_to_string('emails/yard_report.txt', ctx),
                                  from_email=schedule.sender or EmailSchedule.DEFAULT_SENDER,
                                  to=schedule.recipient_list())
+    use_cms_mailbox(msg)
     msg.attach_alternative(render_to_string('emails/yard_report.html', ctx), 'text/html')
     msg.attach(f"containers-{ctx['now']:%Y-%m-%d}.csv", active_csv(ctx['active']), 'text/csv')
     return msg
@@ -164,7 +183,12 @@ def is_due_today(schedule, now=None):
     """Whether today is one of its days and its time has come. A schedule set up after today's
     time starts tomorrow, so saving it doesn't send it straight away."""
     now = now or timezone.localtime()
-    if not schedule.enabled or str(now.weekday()) not in schedule.day_list():
+    if not schedule.enabled:
+        return False
+    if schedule.frequency == EmailSchedule.MONTHLY:
+        if now.day != min(schedule.month_day, monthrange(now.year, now.month)[1]):
+            return False
+    elif str(now.weekday()) not in schedule.day_list():
         return False
     send_at = now.replace(hour=schedule.send_time.hour, minute=schedule.send_time.minute, second=0, microsecond=0)
     return now >= send_at and timezone.localtime(schedule.created_at) <= send_at

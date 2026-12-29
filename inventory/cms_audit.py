@@ -1,4 +1,5 @@
 """Write entries to the CMS audit log (CmsAuditLog) — who did what, when, and what changed."""
+from . import cms_notify
 from .models import CmsAuditLog
 
 # Container fields compared on edit / import, with the label shown in the log.
@@ -48,7 +49,7 @@ def diff(before, after):
 def record(request, action, summary, obj=None, label='', changes=None, source='', user=None):
     """Add one entry. `request` gives the user and IP address; pass `user` when there is no request."""
     user = user or (request.user if request is not None and request.user.is_authenticated else None)
-    return CmsAuditLog.objects.create(
+    entry = CmsAuditLog.objects.create(
         user_id=user.pk if user else None,
         username=user.get_username() if user else '',
         full_name=(user.get_full_name() if user else '')[:150],
@@ -61,3 +62,5 @@ def record(request, action, summary, obj=None, label='', changes=None, source=''
         source=source[:60],
         ip_address=client_ip(request),
     )
+    cms_notify.queue(entry, request)
+    return entry

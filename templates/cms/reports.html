@@ -1,0 +1,69 @@
+{% extends 'cms/_base.html' %}
+{% block title %}CMS Reports — Ah Liki IMS{% endblock %}
+{% block topbar_title %}Container Management System{% endblock %}
+{% block cms_content %}
+
+<div class="cms-head">
+  <div>
+    <h1>Reports</h1>
+    <p>Open a report for any dates, or have it emailed daily, weekly or monthly. Admins only.</p>
+  </div>
+  <div class="cms-actions">
+    {% if user.is_staff %}<a href="{% url 'admin:inventory_cmsemailsettings_changelist' %}" class="btn btn-secondary">⚙️ Notification emails</a>{% endif %}
+    <a href="{% url 'cms_report_add' %}" class="btn btn-primary">＋ Schedule a report</a>
+  </div>
+</div>
+
+<section class="cms-panel" style="margin-bottom:16px">
+  <div class="cms-panel-head"><div><h2>Scheduled reports</h2><p>Emailed on their own, Samoa time.</p></div></div>
+  {% if schedules %}
+  <div class="table-wrap">
+    <table class="cms-table">
+      <thead><tr><th>Report</th><th>How often</th><th>When</th><th>Sent to</th><th>Sent from</th><th>Last sent</th><th></th></tr></thead>
+      <tbody>
+      {% for s in schedules %}
+        <tr>
+          <td><a class="cms-code" href="{% url 'cms_report_edit' s.pk %}">{{ s.name }}</a><div class="cms-sub">{% if s.report == 'yard' %}Yard report{% else %}Movements report{% endif %}</div></td>
+          <td>{% if s.enabled %}<span class="cms-due ok">{{ s.get_frequency_display }}</span>{% else %}<span class="cms-no">Off</span>{% endif %}</td>
+          <td>{{ s.days_display }}<div class="cms-sub">{{ s.send_time|time:'g:i A' }}</div></td>
+          <td>{% for a in s.recipient_list %}<div>{{ a }}</div>{% endfor %}</td>
+          <td>{{ s.sender }}</td>
+          <td>{{ s.last_sent_at|date:'d M Y, g:i A'|default:'Not yet' }}{% if s.last_result %}<div class="cms-sub">{{ s.last_result|truncatechars:80 }}</div>{% endif %}</td>
+          <td><div class="cms-row-actions">
+            <a class="cms-icon-btn" href="{% url 'cms_report_edit' s.pk %}">Edit</a>
+            <a class="cms-icon-btn" href="{% url 'cms_report_preview' s.pk %}" target="_blank" rel="noopener">Preview</a>
+            <form method="post" action="{% url 'cms_report_send' s.pk %}" onsubmit="return confirm('Send “{{ s.name|escapejs }}” now to {{ s.recipient_list|length }} address(es)?')">{% csrf_token %}<button class="cms-icon-btn" type="submit">Send now</button></form>
+            <form method="post" action="{% url 'cms_report_delete' s.pk %}" onsubmit="return confirm('Delete “{{ s.name|escapejs }}”? It will not be sent again.')">{% csrf_token %}<button class="cms-icon-btn" type="submit">Delete</button></form>
+          </div></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="cms-empty"><strong>No scheduled reports</strong><a href="{% url 'cms_report_add' %}">Schedule the first one</a>.</div>
+  {% endif %}
+</section>
+
+<section class="cms-panel">
+  <form method="get" class="cms-toolbar">
+    <select class="cms-input" name="report" aria-label="Report">
+      {% for v, l in reports %}<option value="{{ v }}"{% if report == v %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+    <input class="cms-input" type="date" name="from" value="{{ from|date:'Y-m-d' }}" aria-label="From" title="From">
+    <input class="cms-input" type="date" name="to" value="{{ to|date:'Y-m-d' }}" aria-label="To" title="To">
+    <button type="submit" class="btn btn-primary btn-sm">Show</button>
+    {% for label, start, end in ranges %}<a class="btn btn-secondary btn-sm" href="?report={{ report }}&from={{ start|date:'Y-m-d' }}&to={{ end|date:'Y-m-d' }}">{{ label }}</a>{% endfor %}
+    <a class="btn btn-secondary btn-sm" href="{% url 'cms_report_view' %}?{{ query }}&export=csv">⬇️ Download CSV</a>
+  </form>
+  <iframe id="reportFrame" src="{% url 'cms_report_view' %}?{{ query }}" title="Report" style="width:100%;height:900px;border:0;display:block"></iframe>
+</section>
+{% endblock %}
+{% block extra_js %}
+<script>
+(function () {   // as tall as the report, so there is only one scroll bar
+  const frame = document.getElementById('reportFrame');
+  const fit = () => { try { frame.style.height = frame.contentDocument.documentElement.scrollHeight + 'px'; } catch (e) {} };
+  frame.addEventListener('load', fit); fit();
+})();
+</script>
+{% endblock %}

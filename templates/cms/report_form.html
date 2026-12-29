@@ -1,0 +1,36 @@
+{% extends 'cms/_base.html' %}
+{% block title %}Schedule a report — Ah Liki IMS{% endblock %}
+{% block topbar_title %}Container Management System{% endblock %}
+{% block cms_css %}<style>.rep-days ul, .rep-days > div { display:flex; flex-wrap:wrap; gap:12px; list-style:none; padding:0; margin:0; }
+.rep-days label { display:inline-flex; align-items:center; gap:5px; font-weight:400; } [data-when][hidden] { display:none; }</style>{% endblock %}
+{% block cms_content %}
+<div class="cms-head">
+  <div><h1>{% if schedule %}Edit {{ schedule.name }}{% else %}Schedule a report{% endif %}</h1><p>It is emailed on its own, Samoa time.</p></div>
+  <div class="cms-actions"><a href="{% url 'cms_reports' %}" class="btn btn-secondary">← Reports</a></div>
+</div>
+<section class="cms-panel" style="max-width:720px">
+  <form method="post" class="cms-panel-body" novalidate>
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    {% for field in form %}
+    <div class="cms-field{% if field.name == 'days' %} rep-days{% endif %}"{% if field.name in 'days covers_days' %} data-when="daily"{% elif field.name == 'weekday' %} data-when="weekly"{% elif field.name == 'month_day' %} data-when="monthly"{% endif %}>
+      <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+      {{ field }}
+      {% if field.help_text %}<div class="cms-sub">{{ field.help_text }}</div>{% endif %}
+      {{ field.errors }}
+    </div>
+    {% endfor %}
+    <button type="submit" class="btn btn-primary">Save</button>
+    <a href="{% url 'cms_reports' %}" class="btn btn-secondary">Cancel</a>
+  </form>
+</section>
+{% endblock %}
+{% block extra_js %}
+<script>
+(function () {   // only the choices that go with Daily, Weekly or Monthly
+  const often = document.getElementById('id_frequency');
+  const show = () => document.querySelectorAll('[data-when]').forEach(el => { el.hidden = el.dataset.when !== often.value; });
+  often.addEventListener('change', show); show();
+})();
+</script>
+{% endblock %}

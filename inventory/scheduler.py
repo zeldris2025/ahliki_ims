@@ -83,6 +83,8 @@ def check():
             _run_job(job, func)
     for job, func in _scheduled_emails():
         _run_job(job, func)
+    from .cms_notify import send_waiting
+    send_waiting()   # CMS notifications that did not go out straight away
 
 
 def _run():

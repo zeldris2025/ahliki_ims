@@ -1,6 +1,6 @@
 from django.urls import path
 from django.views.generic import RedirectView
-from . import views, cms_views
+from . import views, cms_views, report_views
 
 urlpatterns = [
     
@@ -152,6 +152,13 @@ urlpatterns = [
     path('cms/atlas/', cms_views.atlas, name='cms_atlas'),
     path('cms/atlas/yard/<int:pk>/move/', cms_views.yard_move, name='cms_yard_move'),
     path('cms/audit-log/', cms_views.audit_log, name='cms_audit_log'),
+    path('cms/reports/', report_views.reports, name='cms_reports'),
+    path('cms/reports/view/', report_views.report_view, name='cms_report_view'),
+    path('cms/reports/schedules/add/', report_views.schedule_edit, name='cms_report_add'),
+    path('cms/reports/schedules/<int:pk>/', report_views.schedule_edit, name='cms_report_edit'),
+    path('cms/reports/schedules/<int:pk>/preview/', report_views.schedule_preview, name='cms_report_preview'),
+    path('cms/reports/schedules/<int:pk>/send/', report_views.schedule_send, name='cms_report_send'),
+    path('cms/reports/schedules/<int:pk>/delete/', report_views.schedule_delete, name='cms_report_delete'),
 
     # Containers — Warehouse
     path('warehouse/containers/', views.warehouse_container_list, name='warehouse_container_list'),

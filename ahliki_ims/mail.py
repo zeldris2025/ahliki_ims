@@ -78,6 +78,11 @@ class GraphEmailBackend(BaseEmailBackend):
             _token['expires'] = time.time() + int(data.get('expires_in', 3600))
             return _token['value']
 
+    def _mailbox(self, message):
+        """The mailbox to send through: the usual one, unless the message names another (message.mailbox).
+        That needs no "Send As" rights, but an application access policy must include the mailbox."""
+        return getattr(message, 'mailbox', '') or self.sender
+
     def _payload(self, message):
         body, content_type = message.body, getattr(message, 'content_subtype', 'plain')
         # EmailMultiAlternatives: Graph takes one body, so prefer the HTML version when there is one.
@@ -97,7 +102,7 @@ class GraphEmailBackend(BaseEmailBackend):
             msg['replyTo'] = _recipients(message.reply_to)
         # A From other than the sending mailbox only works if that mailbox has "Send As" rights for it.
         from_email = parseaddr(message.from_email or '')[1]
-        if from_email and from_email.lower() != self.sender.lower():
+        if from_email and from_email.lower() != self._mailbox(message).lower():
             msg['from'] = {'emailAddress': {'address': from_email}}
 
         attachments = []
@@ -125,7 +130,7 @@ class GraphEmailBackend(BaseEmailBackend):
             if not message.recipients():
                 continue
             try:
-                url = f'{GRAPH_URL}/users/{urllib.parse.quote(self.sender)}/sendMail'
+                url = f'{GRAPH_URL}/users/{urllib.parse.quote(self._mailbox(message))}/sendMail'
                 _post(url, json.dumps(self._payload(message)).encode('utf-8'),
                       {'Authorization': f'Bearer {self._access_token()}',
                        'Content-Type': 'application/json'}, self.timeout)

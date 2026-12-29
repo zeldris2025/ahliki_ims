@@ -557,3 +557,80 @@ class ContainerTransferForm(forms.Form):
     driver = forms.CharField(max_length=120, required=False)
     staff_name = forms.CharField(max_length=120, required=False)
     note = forms.CharField(max_length=255, required=False)
+
+
+# ── CMS emails and scheduled reports ─────────────────────────────────────────
+from django.core.validators import validate_email  # noqa: E402
+from .models import CmsAuditLog, CmsEmailSettings, EmailSchedule, split_addresses  # noqa: E402
+
+
+def clean_addresses(text):
+    """The addresses one per line, or an error naming the one that is wrong."""
+    addresses = list(dict.fromkeys(split_addresses(text)))
+    for address in addresses:
+        try:
+            validate_email(address)
+        except forms.ValidationError:
+            raise forms.ValidationError(f'"{address}" is not an email address.')
+    return '\n'.join(addresses)
+
+
+class CmsEmailSettingsForm(forms.ModelForm):
+    actions = forms.MultipleChoiceField(label='Email about', choices=CmsAuditLog.ACTION_CHOICES, required=False,
+                                        widget=forms.CheckboxSelectMultiple,
+                                        help_text='A CSV import or bulk action is sent as one email listing every container.')
+
+    class Meta:
+        model = CmsEmailSettings
+        fields = ['enabled', 'sender', 'recipients', 'actions']
+        widgets = {'recipients': forms.Textarea(attrs={'rows': 5, 'placeholder': 'manager@ahliki.com\nbroker@ahliki.com'})}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.initial['actions'] = self.instance.action_list()
+
+    def clean_actions(self):
+        return ','.join(self.cleaned_data['actions'])
+
+    def clean_recipients(self):
+        return clean_addresses(self.cleaned_data['recipients'])
+
+
+class EmailScheduleForm(forms.ModelForm):
+    """Used by the CMS Reports page and the admin."""
+    days = forms.MultipleChoiceField(choices=EmailSchedule.WEEKDAYS, widget=forms.CheckboxSelectMultiple, required=False,
+                                     help_text='Daily reports: the days it is sent.')
+    weekday = forms.ChoiceField(label='Day of the week', choices=EmailSchedule.WEEKDAYS, required=False,
+                                help_text='Weekly reports are sent on this day and cover the 7 full days before.')
+
+    class Meta:
+        model = EmailSchedule
+        fields = ['name', 'report', 'recipients', 'sender', 'frequency', 'send_time', 'days', 'covers_days', 'weekday',
+                  'month_day', 'enabled']
+        widgets = {'recipients': forms.Textarea(attrs={'rows': 4, 'placeholder': 'manager@ahliki.com\nbroker@ahliki.com'}),
+                   'send_time': forms.TimeInput(attrs={'type': 'time'}, format='%H:%M')}
+        labels = {'recipients': 'Send to', 'sender': 'Send from', 'frequency': 'How often', 'send_time': 'Time',
+                  'covers_days': 'Days covered', 'enabled': 'Turned on'}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        picked = self.instance.day_list() if self.instance.pk else []
+        weekly = self.instance.frequency == EmailSchedule.WEEKLY
+        self.initial['days'] = picked if picked and not weekly else [v for v, _ in EmailSchedule.WEEKDAYS]
+        self.initial['weekday'] = picked[0] if picked and weekly else '0'
+
+    def clean_recipients(self):
+        text = clean_addresses(self.cleaned_data['recipients'])
+        if not text:
+            raise forms.ValidationError('Add at least one email address.')
+        return text
+
+    def clean(self):
+        data = super().clean()
+        if data.get('frequency') == EmailSchedule.WEEKLY:
+            data['days'] = data.get('weekday') or '0'
+        else:
+            if data.get('frequency') == EmailSchedule.DAILY and not data.get('days'):
+                self.add_error('days', 'Tick at least one day.')
+            data['days'] = ','.join(sorted(data.get('days') or [])) or '0,1,2,3,4,5,6'
+        return data

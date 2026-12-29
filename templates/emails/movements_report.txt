@@ -1,0 +1,11 @@
+{% autoescape off %}{{ name }}, {{ period_label }}
+
+{% for label, value in tiles %}{{ label }}: {{ value }}
+{% endfor %}
+{% for p in points %}- {{ p }}
+{% endfor %}{% for title, bars in charts %}
+{{ title|upper }}
+{% for b in bars %}  {{ b.label }}: {{ b.value }}
+{% endfor %}{% endfor %}
+Every change is in the attached CSV.
+{{ cms_link }}{% endautoescape %}

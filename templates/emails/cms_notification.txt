@@ -1,0 +1,26 @@
+{% autoescape off %}{% if test %}THIS IS A TEST. TEST1234567 is an example, not a real container.
+
+{% endif %}{% if one %}{{ one.summary }}
+
+Container number: {{ one.code }}
+Description:      {{ one.description|default:'-' }}
+Action:           {{ one.action }}
+Staff:            {{ one.staff }}{% if one.username %} ({{ one.username }}){% endif %}
+Date & time:      {{ one.date }}, {{ one.time }} (Samoa time)
+{% if one.changes %}
+WHAT CHANGED
+{% for field, before, after in one.changes %}  {{ field }}: {{ before }} -> {{ after }}
+{% endfor %}{% endif %}{% if one.details %}
+CONTAINER DETAILS
+{% for label, value in one.details %}  {{ label }}: {{ value }}
+{% endfor %}{% endif %}
+{{ one.link }}
+Reference {{ one.reference }}
+{% else %}{{ total }} container changes by {{ first.staff }}, {{ first.date }}, {{ first.time }} (Samoa time)
+{% if imported %}{{ imported.summary }}
+{% endif %}
+{% for r in rows %}{{ r.code }} | {{ r.description|default:'-' }} | {{ r.action }} | {{ r.summary }} | {{ r.time }}
+{% endfor %}{% if more %}...and {{ more }} more. {% endif %}The full list is attached (CSV).
+{{ cms_link }}
+{% endif %}
+Sent automatically by the Ah Liki Container Management System.{% endautoescape %}

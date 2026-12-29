@@ -24,6 +24,7 @@ MODEL_AREAS = {
     'Yard': 'containers', 'ShippingLine': 'containers', 'CmsContainer': 'containers',
     'PendingContainer': 'containers', 'VesselVoyage': 'containers', 'Driver': 'containers',
     'ContainerReturn': 'containers', 'ContainerTransfer': 'containers',
+    'CmsEmailSettings': 'containers', 'EmailSchedule': 'containers',
     'Sale': 'sales', 'SaleItem': 'sales', 'Quote': 'sales', 'QuoteItem': 'sales',
     'Invoice': 'sales', 'InvoiceItem': 'sales', 'DispatchReturn': 'warehouse',
     'User': 'users', 'UserProfile': 'users',
@@ -131,9 +132,9 @@ def _snapshot(instance):
 
 
 def _should_log(sender, raw=False):
-    from .models import AuditLog, CmsAuditLog
-    # Audit entries themselves are not logged — CmsAuditLog is the CMS tab's own record.
-    if raw or sender in (AuditLog, CmsAuditLog) or _current_request.get() is None:
+    from .models import AuditLog, CmsAuditLog, CmsEmail
+    # Audit entries themselves are not logged — CmsAuditLog is the CMS tab's own record, CmsEmail its emails.
+    if raw or sender in (AuditLog, CmsAuditLog, CmsEmail) or _current_request.get() is None:
         return False
     return sender._meta.app_label == 'inventory' or sender is get_user_model()
 

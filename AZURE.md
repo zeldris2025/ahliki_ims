@@ -220,6 +220,21 @@ The app sends email through Microsoft Graph with OAuth (no mailbox password, no 
 6. **Test:** in the web app's SSH console (or `docker compose exec web`):
    `python manage.py send_test_email you@yourdomain`
 
+## CMS notification emails and reports
+
+Changes made in the CMS (added, moved, returned, edited, deleted…) are emailed to staff from `cms@ahliki.com`.
+
+1. `cms@ahliki.com` must be a mailbox (a shared mailbox is fine, and needs no licence). The app sends *as that
+   mailbox*, with the same `MS_GRAPH_*` app registration. If sending was limited to certain mailboxes (step 4 of
+   "Email (Office 365)"), add it to that group: `Add-DistributionGroupMember "IMS Mail Senders" -Member cms@ahliki.com`.
+   The change can take an hour or so to apply.
+2. In the admin: **Inventory → CMS email notifications**. Set **Send from**, **Send to** and what to email about,
+   then **Save and send a test email**. Nothing is sent until there is an address under Send to.
+3. **CMS emails sent** in the admin lists every email, and any that failed. A failed one is tried again for about
+   four hours.
+
+Reports emailed daily, weekly or monthly are set up on **CMS → Reports** (Admin role only). They need Always On, below.
+
 ## Daily container report
 
 Once email works, the app emails a container report every morning: overdue and soon-due returns,

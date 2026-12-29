@@ -465,55 +465,25 @@ class CmsAuditLogAdmin(admin.ModelAdmin):
 # ── Scheduled emails ──────────────────────────────────────────────────────────
 from django import forms  # noqa: E402
 from django.contrib import messages  # noqa: E402
-from django.core.validators import validate_email  # noqa: E402
 from django.http import HttpResponse  # noqa: E402
 from django.shortcuts import get_object_or_404, redirect  # noqa: E402
 from django.urls import path, reverse  # noqa: E402
 
-from .models import EmailSchedule  # noqa: E402
-
-
-class EmailScheduleForm(forms.ModelForm):
-    days = forms.MultipleChoiceField(choices=EmailSchedule.WEEKDAYS, widget=forms.CheckboxSelectMultiple,
-                                     help_text='The days it is sent.')
-
-    class Meta:
-        model = EmailSchedule
-        fields = ['name', 'enabled', 'recipients', 'sender', 'send_time', 'days', 'covers_days']
-        widgets = {'recipients': forms.Textarea(attrs={'rows': 4, 'placeholder': 'manager@ahliki.com\nbroker@ahliki.com'}),
-                   'send_time': forms.TimeInput(attrs={'type': 'time'}, format='%H:%M')}
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.initial['days'] = (self.instance.day_list() if self.instance.pk
-                                else [v for v, _ in EmailSchedule.WEEKDAYS])
-
-    def clean_days(self):
-        return ','.join(sorted(self.cleaned_data['days']))
-
-    def clean_recipients(self):
-        addresses = EmailSchedule(recipients=self.cleaned_data['recipients']).recipient_list()
-        if not addresses:
-            raise forms.ValidationError('Add at least one email address.')
-        for address in addresses:
-            try:
-                validate_email(address)
-            except forms.ValidationError:
-                raise forms.ValidationError(f'"{address}" is not an email address.')
-        return '\n'.join(addresses)
+from .forms import CmsEmailSettingsForm, EmailScheduleForm  # noqa: E402
+from .models import CmsEmail, CmsEmailSettings, EmailSchedule  # noqa: E402
 
 
 @admin.register(EmailSchedule)
 class EmailScheduleAdmin(admin.ModelAdmin):
     form = EmailScheduleForm
-    list_display = ['name', 'enabled', 'send_time', 'days_display', 'recipient_count', 'last_sent_at', 'last_result',
+    list_display = ['name', 'enabled', 'report', 'frequency', 'send_time', 'days_display', 'recipient_count', 'last_sent_at', 'last_result',
                     'buttons']
     list_editable = ['enabled']
     readonly_fields = ['last_sent_at', 'last_result']
     actions = ['send_selected_now']
     fieldsets = [
-        (None, {'fields': ['name', 'enabled', 'recipients', 'sender']}),
-        ('When', {'fields': ['send_time', 'days', 'covers_days']}),
+        (None, {'fields': ['name', 'enabled', 'report', 'recipients', 'sender']}),
+        ('When', {'fields': ['frequency', 'send_time', 'days', 'covers_days', 'weekday', 'month_day']}),
         ('Last sent', {'fields': ['last_sent_at', 'last_result']}),
     ]
 
@@ -569,3 +539,98 @@ class EmailScheduleAdmin(admin.ModelAdmin):
     def send_selected_now(self, request, queryset):
         for schedule in queryset:
             self._send(request, schedule)
+
+
+# ── CMS notification emails ───────────────────────────────────────────────────
+
+@admin.register(CmsEmailSettings)
+class CmsEmailSettingsAdmin(admin.ModelAdmin):
+    """One page: the menu link opens it straight away."""
+    form = CmsEmailSettingsForm
+    readonly_fields = ['last_sent_at', 'last_result']
+    fieldsets = [
+        (None, {'fields': ['enabled', 'sender', 'recipients']}),
+        ('What to email about', {'fields': ['actions']}),
+        ('Last email', {'fields': ['last_sent_at', 'last_result']}),
+    ]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def changelist_view(self, request, extra_context=None):
+        if self.has_view_permission(request):
+            CmsEmailSettings.objects.get_or_create(pk=1)
+        return redirect('admin:inventory_cmsemailsettings_change', 1)
+
+    def get_urls(self):
+        return [path('preview/', self.admin_site.admin_view(self.preview_view),
+                     name='inventory_cmsemailsettings_preview')] + super().get_urls()
+
+    def preview_view(self, request):
+        """What an email looks like (nothing is sent)."""
+        from .cms_notify import test_message
+        if not self.has_view_permission(request):
+            return redirect('admin:index')
+        return HttpResponse(test_message(CmsEmailSettings.load(), request.user).alternatives[0][0])
+
+    def response_change(self, request, obj):
+        if '_test' in request.POST:
+            from .cms_notify import test_message
+            if not obj.recipient_list():
+                self.message_user(request, 'Saved. Add at least one address under "Send to" to send a test.', messages.WARNING)
+            else:
+                try:
+                    test_message(obj, request.user).send()
+                    self.message_user(request, f'Saved, and a test email was sent from {obj.sender} to '
+                                               f'{", ".join(obj.recipient_list())}.', messages.SUCCESS)
+                except Exception as exc:
+                    self.message_user(request, f'Saved, but the test email from {obj.sender} failed: {exc}', messages.ERROR)
+        else:
+            self.message_user(request, 'Saved.', messages.SUCCESS)
+        return redirect('admin:inventory_cmsemailsettings_change', obj.pk)
+
+
+@admin.register(CmsEmail)
+class CmsEmailAdmin(admin.ModelAdmin):
+    """What was emailed, and what is waiting or failed. View-only, apart from Send again."""
+    list_display = ['created_at', 'container', 'action', 'staff', 'state', 'sent_at', 'sent_to', 'error']
+    list_filter = [('sent_at', admin.EmptyFieldListFilter), 'entry__action', 'created_at']
+    search_fields = ['entry__object_label', 'entry__username', 'entry__full_name']
+    list_select_related = ['entry']
+    list_display_links = None
+    actions = ['send_again']
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    @admin.display(description='Container')
+    def container(self, obj):
+        return obj.entry.object_label
+
+    @admin.display(description='Action')
+    def action(self, obj):
+        return obj.entry.get_action_display()
+
+    @admin.display(description='Staff')
+    def staff(self, obj):
+        return obj.entry.full_name or obj.entry.username or 'System'
+
+    @admin.display(description='Status')
+    def state(self, obj):
+        from .cms_notify import MAX_ATTEMPTS
+        if obj.sent_at:
+            return 'Sent'
+        return 'Not sent' if obj.attempts >= MAX_ATTEMPTS else 'Trying again' if obj.error else 'Waiting'
+
+    @admin.action(description='Send the selected emails again', permissions=['change'])
+    def send_again(self, request, queryset):
+        """Picked up by the scheduler within a minute. The whole batch goes, as it was one email."""
+        batches = set(queryset.values_list('batch', flat=True))
+        CmsEmail.objects.filter(batch__in=batches).update(sent_at=None, claimed_at=None, next_try_at=None, attempts=0, error='')
+        self.message_user(request, f'{len(batches)} email(s) will be sent again within a minute or two.', messages.SUCCESS)
